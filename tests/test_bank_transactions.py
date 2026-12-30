@@ -89,6 +89,23 @@ def test_import_audit_identity_defaults_from_configuration_or_os_user(monkeypatc
     assert args.actor=='Explicit reviewer'
 
 
+@pytest.mark.parametrize('failure', [KeyError('unmapped UID'), OSError('identity unavailable')])
+def test_unmapped_container_user_does_not_break_receipt_cli(monkeypatch, failure):
+    from home_budget_pipeline.cli import build_parser
+    from home_budget_pipeline.transactions import commands
+    monkeypatch.delenv('LEDGER_ACTOR', raising=False)
+    def missing_user():
+        raise failure
+    monkeypatch.setattr(commands.getpass, 'getuser', missing_user)
+    parser = build_parser()
+    args = parser.parse_args(['receipts', 'publish', '/data/receipts/raw/scanned'])
+    assert args.receipt_command == 'publish'
+    args = parser.parse_args(['transactions', 'import-tree', '/private/raw', '--apply'])
+    assert args.actor is None  # Never invent an audit actor for the container.
+    args = parser.parse_args(['transactions', 'import-tree', '/private/raw', '--apply', '--actor', 'Operator'])
+    assert args.actor == 'Operator'
+
+
 def test_balanced_split_and_refund_use_decimal_cents():
     rows = normalize_allocations([{'amount':'0.10','category':'Food'}, {'amount':'0.20','category':'Home','expense_pk':5}], Decimal('.30'))
     assert sum(r['amount'] for r in rows) == Decimal('.30')

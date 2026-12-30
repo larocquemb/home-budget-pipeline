@@ -33,6 +33,9 @@ spec:
         - name: ledger-web
           image: ghcr.io/larocquemb/home-budget-pipeline:KAN-68
           imagePullPolicy: Always
+          command:
+            - python
+            - -m
           args:
             - home_budget_pipeline.web.receipt_app
           env:
