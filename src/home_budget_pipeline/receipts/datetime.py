@@ -57,6 +57,7 @@ DATE_PURPOSE_RE = re.compile(r"""
         |due(?:\s+date)?|delivery(?:\s+date)?|shipped(?:\s+on)?|ship\s+date
         |date\s+promised|promised(?:\s+(?:date|on))?
         |effective|polic(?:y|ies)|expires?|expiry|expiration|clearance|warranty
+        |respond\s+by
         |(?:contest|promotion|offer)\s+(?:ends?|closes?|ending|deadline)|vehicle\s+received)\b)
 """, re.I | re.X | re.M)
 DAY_MONTH_NAME_RE = re.compile(
@@ -67,7 +68,7 @@ EMBEDDED_YMD_RE = re.compile(r"(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])")
 
 def allows_filename_date(text: str) -> bool:
     """Do not mask missing/conflicting labeled dates with a filename guess."""
-    return DATE_PURPOSE_RE.search(text) is None
+    return DATE_PURPOSE_RE.search(text) is None and not transaction_datetime_evidence(text)
 
 
 def _purpose_segments(text):
@@ -121,9 +122,20 @@ def _date_candidates(text, *, labeled=False):
         year = int(m.group(3))
         value = _iso(year + 2000 if year < 100 else year, int(m.group(1)), int(m.group(2)),
                      _hour_12_to_24(int(m.group(4) or 0), m.group(7)), int(m.group(5) or 0), int(m.group(6) or 0), m.group(4) is not None)
-        if value:
+        values = [value] if value else []
+        # A day greater than twelve establishes day-first order. Hyphenated
+        # dates with both fields <=12 are genuinely ambiguous: retain both
+        # readings rather than silently choosing a month. Existing slash-MDY
+        # inputs keep their convention unless that ordering is impossible.
+        if value is None or first == second == '-':
+            day_first = _iso(year + 2000 if year < 100 else year, int(m.group(2)), int(m.group(1)),
+                _hour_12_to_24(int(m.group(4) or 0), m.group(7)), int(m.group(5) or 0), int(m.group(6) or 0), m.group(4) is not None)
+            if day_first and day_first not in values:
+                values.append(day_first)
+        if values:
             full_date_spans.append(m.span())
-            yield 2, m.start(), value
+        for reading in values:
+            yield 2, m.start(), reading
     if labeled or re.search(r'date|time|operator|approved|acct|card|reference|transaction', text, re.I):
         for m in YMD2_RE.finditer(text):
             if any(start < m.end() and m.start() < end for start, end in full_date_spans):
@@ -189,6 +201,11 @@ def extract_transaction_datetime(text: str) -> Optional[str]:
         return None
     rank = min(c['purpose_rank'] for c in candidates)
     choices = [c for c in candidates if c['purpose_rank'] == rank]
+    positions = {}
+    for candidate in choices:
+        positions.setdefault((candidate['line_number'],candidate['position']),set()).add(candidate['value'][:10])
+    if any(len(values) > 1 for values in positions.values()):
+        return None
     if rank < 3 and len({c['value'][:10] for c in choices}) > 1:
         return None
     return min(choices, key=lambda c: (c['format_rank'], c['line_number'], c['position']))['value']
