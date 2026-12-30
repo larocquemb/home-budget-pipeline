@@ -1111,7 +1111,29 @@ def extract_receipt_id(text: str) -> Optional[str]:
         match = re.fullmatch(r"\s*TC\s*#\s*((?:\d[ \t-]*){4,64})\s*", line, re.I)
         if match:
             return re.sub(r"\D", "", match[1])
-    return transaction_id
+    if transaction_id:
+        return transaction_id
+    # An unlabeled POS header is usable only when its store/register/sequence
+    # groups are repeated in a separate long barcode. Keep the printed groups;
+    # do not substitute a payment authorization/reference number.
+    lines = text.splitlines()
+    identifiers = set()
+    from .datetime import transaction_datetime_evidence
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r'\s*(\d{3,6})\s+(\d{2,6})\s+(\d{4,10})(?:\s+\d+){0,3}\s*', line)
+        if not match or not transaction_datetime_evidence('\n'.join(lines[max(0,index-1):index])):
+            continue
+        groups = match.groups()
+        for other_index, other in enumerate(lines):
+            if abs(other_index-index) < 2 or not re.fullmatch(r'\s*\d{16,32}\s*', other):
+                continue
+            barcode = other.strip()
+            # Padding in the sequence field is allowed only when the entire
+            # three-group token occurs contiguously in the printed barcode.
+            if any(groups[0]+groups[1]+groups[2].zfill(width) in barcode
+                   for width in range(len(groups[2]),11)):
+                identifiers.add('-'.join(groups))
+    return next(iter(identifiers)) if len(identifiers)==1 else None
 
 
 def normalize_merchant(raw: Optional[str]) -> Optional[str]:

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from . import ingest
 
-POLICY = 'coherent-printed-header-v2'
+POLICY = 'coherent-printed-header-v3'
 
 
 def apply(receipt, observations):
@@ -16,13 +16,16 @@ def apply(receipt, observations):
         if (p.get('status') not in (None,'success') or ingest._looks_like_tesseract_tsv(text)
                 or not p.get('run_uuid') or p.get('page_number') is None):
             continue
+        from .column_geometry import align_columns
+        text,associations=align_columns(text,p.get('provenance'))
         subtotal,tax,total=ingest.extract_totals(text,infer_tax=False)
-        if subtotal is None or total is None:
+        if all(v is None for v in (subtotal,tax,total)):
             continue
         values=tuple(Decimal(str(v)) if v is not None else None for v in (subtotal,tax,total))
-        coherent=tax is not None and abs(values[0]+values[1]-values[2])<=Decimal('.01')
+        coherent=all(v is not None for v in values) and abs(values[0]+values[1]-values[2])<=Decimal('.01')
         candidate={'value':json.dumps(dict(zip(('subtotal','tax','total'),map(str,values)))),
                    'tax_components':ingest.extract_tax_components(text),
+                   'geometry_associations':associations,
                    'coherent':coherent,'source':{k:p.get(k) for k in
                     ('run_uuid','pass_id','page_number','engine','variant')}}
         candidates.append(candidate)
@@ -45,6 +48,18 @@ def apply(receipt, observations):
         if (candidate['coherent'] and len(endpoints[(source['run_uuid'],source['page_number'],
                 values['subtotal'],values['total'])])>=2):
             supported.add(tuple(Decimal(values[k]) for k in ('subtotal','tax','total')))
+        # Two independently read financial fields can corroborate a complete
+        # coherent printed header even when the other engine loses its total.
+        for other in candidates:
+            second=other['source']
+            if (not candidate['coherent'] or not second.get('engine')
+                    or second['engine']==source.get('engine')
+                    or any(second[k]!=source[k] for k in ('run_uuid','page_number'))):
+                continue
+            observed=json.loads(other['value'])
+            if sum(values[k]!='None' and values[k]==observed[k]
+                   for k in ('subtotal','tax','total'))>=2:
+                supported.add(tuple(Decimal(values[k]) for k in ('subtotal','tax','total')))
     if len(supported)!=1:
         return
     values=next(iter(supported))

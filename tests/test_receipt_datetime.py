@@ -4,6 +4,15 @@ from home_budget_pipeline.receipts.datetime import date_part, extract_transactio
 
 
 class ReceiptDatetimeTests(unittest.TestCase):
+    def test_contest_terms_exclude_damaged_closing_date_across_rows(self):
+        text = '08/14/26 13:20\nRules on Contest website. Open to\nresidents of Canada.\nCootest ands Feb 28 2028.\nSkill testing question required.'
+        self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
+        self.assertIsNone(extract_transaction_datetime(text.split('\n',1)[1]))
+
+    def test_explicit_transaction_date_after_contest_terms_is_still_usable(self):
+        text = 'Contest rules on website\nEnds Feb 28 2028\nPurchase date: 08/14/26 13:20'
+        self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
+
     def test_product_decimal_and_signed_parameter_are_not_a_date(self):
         text = '246810 OPTICAL 9.9 -4.60 119.99 N\n07/09/2026 11:25'
         self.assertEqual(extract_transaction_datetime(text), '2026-07-09T11:25:00')

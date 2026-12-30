@@ -26,3 +26,18 @@ def test_receipt_transaction_code_is_not_a_payment_cryptogram(text, expected):
 ])
 def test_page_navigation_is_not_a_receipt_identifier(text):
     assert extract_receipt_id(text) is None
+
+
+def test_unlabeled_pos_groups_require_date_and_independent_barcode():
+    header='Aug 14, 2026 1:20 PM\n4321 206 765432 900004 2'
+    barcode='888014321206007654329'
+    assert extract_receipt_id(header+'\nTOTAL 18.00\n'+barcode)=='4321-206-765432'
+    assert extract_receipt_id(header) is None
+    assert extract_receipt_id('4321 206 765432 900004 2\nTOTAL 18.00\n'+barcode) is None
+    assert extract_receipt_id(header+'\nTOTAL 18.00\n888014321206007654339') is None
+    assert extract_receipt_id(header+'\nReceipt # ABC123\n'+barcode)=='ABC123'
+
+
+def test_conflicting_barcode_corroborated_pos_headers_abstain():
+    text='Aug 14, 2026\n4321 206 765432\nTOTAL 18.00\n888014321206007654329\nAug 15, 2026\n4321 206 765433\nTOTAL 19.00\n888014321206007654339'
+    assert extract_receipt_id(text) is None
