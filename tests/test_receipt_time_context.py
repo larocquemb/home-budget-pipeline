@@ -59,3 +59,30 @@ def test_split_checkout_clock_requires_unique_original_printed_date():
     candidates=transaction_datetime_evidence(text)
     assert any(c.get('association')=='checkout_clock_with_unique_printed_date' and c['value']=='2030-08-14T14:27:00' for c in candidates)
     assert not any(c.get('association') for c in transaction_datetime_evidence(text+'\n09/10/2030'))
+
+
+@pytest.mark.parametrize('table',[
+    'Term Tran Store Oper 08/14/30\n7 4567 8901 23 13:20:11',
+    'Term = Tran Store — Oper\n08/14/30\n7 4567 8901 23 13:20:11',
+    'Term\nTran\nStore\nOper\n7\n4567\n08/14/30\n8901\n23\n13:20:11',
+])
+def test_store_checkout_table_outranks_separate_payment_date(table):
+    text='DATE 08/14/2029 TIME 13:20:12\nAPPROVED\n'+table
+    assert extract_transaction_datetime(text)=='2030-08-14T13:20:11'
+    decision=resolve('',[reading(text,'one',1),reading(text,'two',2)])['transaction_datetime']
+    assert decision['value']=='2030-08-14T13:20:11' and decision['status']=='selected'
+
+
+def test_checkout_table_keeps_date_without_borrowing_unrelated_clock():
+    text='Term Tran Store Oper\n08/14/30\n7 4567 8901 23\nITEM\n13:20:11'
+    assert extract_transaction_datetime(text)=='2030-08-14'
+
+
+def test_checkout_table_does_not_join_multiple_clocks():
+    text='Term Tran Store Oper\n08/14/30\n13:20:11\n13:22:12'
+    assert extract_transaction_datetime(text)=='2030-08-14'
+
+
+def test_checkout_table_requires_complete_ordered_headers():
+    text='DATE 08/14/2029 TIME 13:20:12\nTerm Tran Store\n08/14/30\n7 4567 8901 23 13:20:11'
+    assert extract_transaction_datetime(text)=='2029-08-14T13:20:12'
