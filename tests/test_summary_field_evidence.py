@@ -192,3 +192,47 @@ def test_financial_persistence_keeps_cross_pass_card_instead_of_reparsing_consen
     assert ingest.upsert_receipt(Connection(), receipt) == 123
     assert seen == [PaymentProvenance('Mastercard', '7654')]
     assert receipt.card_last4 == '7654'
+
+
+def paired_timestamp_reading(engine, pass_id, *, short="30/11/23", full="2030-11-23", clock="09:17:43", footer_clock="09:17:47", page=1, metadata=False):
+    prefix = "Printed " if metadata else ""
+    text=f"DATE/TIME: {short} {clock}\nREFERENCE 12345\n01/027 APPROVED\nTHANK YOU\n{prefix}{full} {footer_clock}"
+    return {**observation(text,pass_id),"engine":engine,"page_number":page}
+
+
+def test_payment_date_uses_two_printed_rows_and_independent_engines_not_votes():
+    observations=[paired_timestamp_reading("tesseract",1),paired_timestamp_reading("paddle",2)]
+    observations += [paired_timestamp_reading("tesseract",i,short="90/11/23") for i in range(3,12)]
+    for readings in (observations,list(reversed(observations))):
+        decision=summary_evidence.resolve("",readings)["transaction_datetime"]
+        assert decision["value"]=="2030-11-23T09:17:43"
+        assert decision["date_resolution_reason"]=="payment_date_supported_by_separate_timestamp_and_independent_engines"
+        assert any(c["value"].startswith("2090") for c in decision["candidates"])
+
+
+@pytest.mark.parametrize("case",["one_engine","different_pages","metadata","distant_clock","different_runs"])
+def test_payment_date_corroboration_rejects_weak_or_unrelated_support(case):
+    one=paired_timestamp_reading("tesseract",1)
+    two=paired_timestamp_reading("paddle",2)
+    bad=paired_timestamp_reading("tesseract",3,short="90/11/23")
+    if case=="one_engine": two["engine"]="tesseract"
+    if case=="different_pages": two["page_number"]=2
+    if case=="different_runs": two["run_uuid"]="22222222-2222-2222-2222-222222222222"
+    if case in ("metadata","distant_clock"):
+        one=paired_timestamp_reading("tesseract",1,metadata=case=="metadata",footer_clock="09:25:47" if case=="distant_clock" else "09:17:47")
+        two=paired_timestamp_reading("paddle",2,metadata=case=="metadata",footer_clock="09:25:47" if case=="distant_clock" else "09:17:47")
+    decision=summary_evidence.resolve("",[one,two,bad])["transaction_datetime"]
+    assert decision["value"] is None and decision["status"]=="conflict"
+
+
+def test_corroborated_calendar_date_does_not_invent_common_clock():
+    observations=[paired_timestamp_reading("tesseract",1,clock="09:17"),paired_timestamp_reading("paddle",2),paired_timestamp_reading("tesseract",3,short="90/11/23")]
+    decision=summary_evidence.resolve("",observations)["transaction_datetime"]
+    assert decision["value"]=="2030-11-23" and decision["status"]=="conflict"
+    assert decision["date_resolution_reason"]=="payment_date_supported_by_separate_timestamp_and_independent_engines"
+
+
+def test_two_independently_supported_payment_dates_remain_unresolved():
+    observations=[paired_timestamp_reading(engine,i,short=short,full=full) for i,(engine,short,full) in enumerate([("tesseract","30/11/23","2030-11-23"),("paddle","30/11/23","2030-11-23"),("tesseract","30/11/24","2030-11-24"),("paddle","30/11/24","2030-11-24")],1)]
+    decision=summary_evidence.resolve("",observations)["transaction_datetime"]
+    assert decision["value"] is None and decision["status"]=="conflict"

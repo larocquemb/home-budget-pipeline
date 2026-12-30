@@ -5,7 +5,40 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v5'
+POLICY = 'cross-pass-summary-evidence-v6'
+
+
+def _corroborated_payment_date(eligible, candidates):
+    """Two separate printed timestamps, independently read by two engines.
+
+    Only year-first short payment dates can use an unambiguous four-digit
+    merchant timestamp on another row in the same original page/pass. Require
+    matching calendar dates and clocks within one minute; return the date, not
+    an invented common timestamp. Repeated passes from one engine are not votes.
+    """
+    from datetime import datetime
+    if not eligible or min(c['purpose_rank'] for c in eligible) != 2:
+        return None
+    keys = ('run_uuid','pass_id','page_number','engine')
+    supported = {}
+    for payment in eligible:
+        source = payment['source']
+        if (payment.get('year_digits') != 2 or payment.get('format_rank') != 3
+                or 'T' not in payment['value'] or any(source.get(k) is None for k in keys)):
+            continue
+        for merchant in candidates:
+            if (merchant.get('year_digits') != 4 or merchant.get('format_rank') not in (0,1,4)
+                    or merchant['purpose_rank'] != 3 or 'T' not in merchant['value']
+                    or any(merchant['source'].get(k) != source[k] for k in keys)
+                    or abs(merchant['line_number']-payment['line_number']) < 2
+                    or merchant['value'][:10] != payment['value'][:10]):
+                continue
+            if abs((datetime.fromisoformat(merchant['value'])-datetime.fromisoformat(payment['value'])).total_seconds()) > 60:
+                continue
+            identity = (source['run_uuid'],source['page_number'],payment['value'][:10])
+            supported.setdefault(identity,set()).add(source['engine'])
+    dates = {identity[2] for identity, engines in supported.items() if len(engines) >= 2}
+    return next(iter(dates)) if len(dates) == 1 else None
 
 
 def _independently_corroborated_date(eligible, candidates):
@@ -143,13 +176,15 @@ def resolve(text, observations):
             if len(dates) > 1:
                 independent = _independently_corroborated_date(eligible, candidates)
                 year = _corroborated_year(eligible, candidates)
-                corroborated = independent or year or _corroborated_printed_date(eligible, candidates)
+                payment = _corroborated_payment_date(eligible, candidates)
+                corroborated = independent or year or payment or _corroborated_printed_date(eligible, candidates)
                 if corroborated:
                     eligible = [c for c in eligible if c['value'][:10] == corroborated]
                     dates = {corroborated}
                     reason = ('timed_date_supported_by_printed_date_and_independent_engine'
                               if independent else 'full_year_supported_by_separately_printed_short_date'
-                              if year
+                              if year else 'payment_date_supported_by_separate_timestamp_and_independent_engines'
+                              if payment
                               else 'timed_date_supported_by_separately_printed_short_date')
             timed = {c['value'] for c in eligible if 'T' in c['value']}
             value = next(iter(timed)) if len(dates) == 1 and len(timed) == 1 else (
@@ -163,6 +198,8 @@ def resolve(text, observations):
                          'status': 'conflict' if conflict else 'selected',
                          'reason': 'conflicting_original_readings' if conflict else reason,
                          'candidates': candidates}
+        if field == 'transaction_datetime' and reason != 'unambiguous_original_readings':
+            result[field]['date_resolution_reason'] = reason
     return result
 
 
