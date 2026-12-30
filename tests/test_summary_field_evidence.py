@@ -236,3 +236,60 @@ def test_two_independently_supported_payment_dates_remain_unresolved():
     observations=[paired_timestamp_reading(engine,i,short=short,full=full) for i,(engine,short,full) in enumerate([("tesseract","30/11/23","2030-11-23"),("paddle","30/11/23","2030-11-23"),("tesseract","30/11/24","2030-11-24"),("paddle","30/11/24","2030-11-24")],1)]
     decision=summary_evidence.resolve("",observations)["transaction_datetime"]
     assert decision["value"] is None and decision["status"]=="conflict"
+
+
+def test_independent_printed_weekday_resolves_calendar_incompatible_ocr_dates():
+    texts=["DATE 01/01/2024 MON TIME 09:42","DATE 01/01/2024 MON TIME 09:42","DATE 01/01/2025 MON TIME 09:42","DATE 01/02/2024 MON TIME 09:42"]
+    readings=[{**observation(text,i),"engine":"paddle" if i==2 else "tesseract"} for i,text in enumerate(texts,1)]
+    decision=summary_evidence.resolve("",readings)["transaction_datetime"]
+    assert decision["value"]=="2024-01-01T09:42:00"
+    assert decision["date_resolution_reason"]=="date_supported_by_printed_weekday_and_independent_engines"
+    assert len({c["value"][:10] for c in decision["candidates"]})==3
+
+
+@pytest.mark.parametrize("case",["one_engine","weekday_conflict","two_valid_dates","different_pages","unrelated_page_date"])
+def test_weekday_does_not_guess_without_unique_independent_support(case):
+    first={**observation("DATE 01/01/2024 MON TIME 09:42",1),"engine":"tesseract"}
+    second={**observation("DATE 01/01/2024 MON TIME 09:42",2),"engine":"paddle"}
+    other=observation("DATE 01/01/2025 MON TIME 09:42",3)
+    if case=="one_engine": second["engine"]="tesseract"
+    if case=="different_pages": second["page_number"]=2
+    if case=="weekday_conflict": second={**observation("DATE 01/01/2024 TUE TIME 09:42",2),"engine":"paddle"}
+    if case=="unrelated_page_date": other["page_number"]=2
+    if case=="two_valid_dates": other=observation("DATE 01/08/2024 MON TIME 09:42",3)
+    decision=summary_evidence.resolve("",[first,second,other])["transaction_datetime"]
+    assert decision["value"] is None and decision["status"]=="conflict"
+
+
+def test_scan_chronology_supports_strong_original_without_erasing_review():
+    from datetime import date
+    strong = observation('DATE 07/12/2031', 1, variant='raw')
+    weak = observation('DATE 07/12/2021', 2, variant='raw')
+    strong['provenance']['lines'][0]['confidence'] = 96
+    weak['provenance']['lines'][0]['confidence'] = 70
+    decision = summary_evidence.resolve('', [strong, weak], scan_date=date(2031, 7, 13))['transaction_datetime']
+    assert decision['value'] == '2031-07-12'
+    assert decision['status'] == 'conflict'
+    assert len(decision['candidates']) == 2
+    assert decision['date_resolution_reason'] == 'strong_original_reading_supported_by_scan_chronology'
+
+
+@pytest.mark.parametrize('change', ['old_scan', 'future_purchase', 'unknown_confidence', 'strong_conflict', 'enhanced_only', 'ambiguous'])
+def test_scan_context_cannot_invent_or_force_purchase_date(change):
+    from datetime import date
+    strong = observation('DATE 07/12/2031', 1, variant='raw')
+    weak = observation('DATE 07/12/2021', 2, variant='raw')
+    strong['provenance']['lines'][0]['confidence'] = 96
+    weak['provenance']['lines'][0]['confidence'] = 70
+    scan = date(2031, 7, 13)
+    if change == 'old_scan': scan = date(2031, 12, 13)
+    if change == 'future_purchase': scan = date(2031, 7, 11)
+    if change == 'unknown_confidence': weak['provenance']['lines'][0].pop('confidence')
+    if change == 'strong_conflict': weak['provenance']['lines'][0]['confidence'] = 93
+    if change == 'enhanced_only': strong['variant'] = 'enhanced'
+    if change == 'ambiguous':
+        strong['provenance']['lines'][0]['text'] = 'DATE 07-12-2031'
+        scan = date(2031, 12, 8)
+    decision = summary_evidence.resolve('', [strong, weak], scan_date=scan)['transaction_datetime']
+    assert decision['value'] is None
+    assert decision['status'] == 'conflict'
