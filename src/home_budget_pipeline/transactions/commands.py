@@ -9,6 +9,19 @@ from pathlib import Path
 from .workflows import ensure_schema, import_cibc, save_allocations, receipt_candidates
 
 
+def _default_actor():
+    configured = os.getenv('LEDGER_ACTOR')
+    if configured:
+        return configured
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        # Arbitrary container UIDs need not have a passwd entry. An absent
+        # audit identity must not prevent unrelated receipt commands starting.
+        # Mutating transaction operations still require an explicit identity.
+        return None
+
+
 def add_commands(commands):
     parser = commands.add_parser('transactions', help='Import bank records, suggest receipt links and record balanced splits.')
     sub = parser.add_subparsers(dest='transaction_command', required=True)
@@ -68,7 +81,7 @@ def add_commands(commands):
     profile.add_argument('--apply',action='store_true')
     profile.set_defaults(handler=run)
     for p in (setup, imp, tree, scan, split, migration, ownership,profile,rates):
-        p.add_argument('--actor', default=os.getenv('LEDGER_ACTOR') or getpass.getuser(),
+        p.add_argument('--actor', default=_default_actor(),
                        help='Optional audit identity override; defaults to LEDGER_ACTOR or the local OS user.')
 
 
