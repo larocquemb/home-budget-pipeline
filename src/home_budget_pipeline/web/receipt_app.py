@@ -530,7 +530,9 @@ def receipts_page(
         expense_pk = receipt.get('expense_pk')
         expense_link = (
             f'<a href="{BASE_PATH}/expenses/{esc(expense_pk)}">{esc(expense_pk)}</a>'
-            if expense_pk is not None else '<span class="muted">Pending</span>'
+            if expense_pk is not None else '<span class="muted">'+(
+                'Pending' if receipt_status(receipt) in {'queued','processing','saving_results','retrying'}
+                else 'Needs expense link')+'</span>'
         )
         if receipt.get('source_archived') and expense_pk is None:
             expense_link = '<span class="muted">Archived</span>'
@@ -576,6 +578,20 @@ def receipts_page(
     )
     body += deletion_script(BASE_PATH)
     return page("Receipts", body, base_path=BASE_PATH, identity=identity)
+
+
+def _category_control(item, categories):
+    identity = item.get('expense_item_id')
+    if not identity or not categories:
+        return esc(item.get('budget_category'))
+    selected = item.get('budget_category')
+    options = '<option value="" disabled'+(' selected' if not selected else '')+'>Choose category</option>'
+    if selected and selected not in categories:
+        options += f'<option selected disabled>{esc(selected)}</option>'
+    options += ''.join(f'<option value="{esc(c)}"'+(' selected' if c==selected else '')+f'>{esc(c)}</option>' for c in categories)
+    return (f'<form class="receipt-category-form" data-item-id="{esc(identity)}">'
+            f'<select name="category" required aria-label="Category for {esc(item.get("item_name"))}">{options}</select>'
+            '<button type="submit">Save category rule</button><small class="category-status" role="status"></small></form>')
 
 
 def _enrichment_html(item: dict[str, Any]) -> str:
@@ -780,6 +796,7 @@ def receipt_page(
 
     item_rows = []
     displayed_items = expense.get("items") or (evidence.get("raw_payload") or {}).get("items") or ()
+    categories = service.active_categories() if not (duplicate or deleted) and expense.get('items') and hasattr(service,'active_categories') else ()
     from ..receipts.item_codes import item_identity
     for item in displayed_items:
         item = {**item, **item_identity(item, merchant)}
@@ -794,7 +811,7 @@ def receipt_page(
             f"<td>{_item_reading_html(dict(item))}</td>"
             f"<td>{description_html}</td>"
             f"<td>{_enrichment_html(dict(item))}{_recommendation_html(dict(item), source_sha256)}</td>"
-            f"<td>{esc(item.get('budget_category'))}</td>"
+            f"<td>{_category_control(item, categories)}</td>"
             f"<td>{esc(item.get('category_group_name'))}</td>"
             f'<td class="num">{money(item.get("line_total"))}</td>'
             f"<td>{esc(item.get('category_source'))}</td>"
@@ -808,6 +825,7 @@ def receipt_page(
         allocation_review
         +
         '<h2>Line items</h2>'
+        + ('<p>Saving a category rule also categorizes matching receipt descriptions from the same merchant.</p>' if categories else '')
         + (f'<form id="refresh-items" data-receipt="{esc(source_sha256)}"><button type="submit">Apply accepted matches and category rules</button>'
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
@@ -882,6 +900,19 @@ for(const form of document.querySelectorAll('.accept-recommendation')) {
   });
 }
 const processForm=document.getElementById('reprocess-receipt');
+for(const form of document.querySelectorAll('.receipt-category-form')){
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('.category-status');
+    button.disabled=true;status.textContent='Saving…';
+    try{
+      const response=await fetch(""" + json.dumps(BASE_PATH) + """+'/api/category-overrides',{
+        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Ledger-Action':'category-override'},
+        body:JSON.stringify({expense_item_id:Number(form.dataset.itemId),category:form.category.value})});
+      const result=await response.json();if(!response.ok)throw Error(result.detail||'Unable to save category');
+      status.textContent='Saved; updated '+result.affected_items+' matching item(s).';window.location.reload();
+    }catch(error){status.textContent=error.message;button.disabled=false;}
+  });
+}
 if(processForm) processForm.addEventListener('submit',async event=>{
   event.preventDefault();const buttons=processForm.querySelectorAll('button'),status=document.getElementById('reprocess-status');
   const mode=event.submitter?.value||'auto';
