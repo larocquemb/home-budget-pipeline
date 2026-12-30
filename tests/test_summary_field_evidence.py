@@ -232,6 +232,31 @@ def test_corroborated_calendar_date_does_not_invent_common_clock():
     assert decision["date_resolution_reason"]=="payment_date_supported_by_separate_timestamp_and_independent_engines"
 
 
+def test_exact_payment_clock_requires_two_engines_and_separate_printed_timestamp():
+    readings=[paired_timestamp_reading('tesseract',1),paired_timestamp_reading('paddle',2),
+              paired_timestamp_reading('tesseract',3,clock='09:20:43')]
+    for observations in (readings,list(reversed(readings))):
+        decision=summary_evidence.resolve('',observations)['transaction_datetime']
+        assert decision['value']=='2030-11-23T09:17:43'
+        assert decision['status']=='selected'
+        assert decision['reason']=='payment_timestamp_supported_by_separate_timestamp_and_independent_engines'
+        assert any(c['value'].endswith('09:20:43') for c in decision['candidates'])
+
+
+@pytest.mark.parametrize('case',['one_engine','no_second_timestamp','two_supported_clocks'])
+def test_clock_corroboration_abstains_without_unique_independent_printed_support(case):
+    readings=[paired_timestamp_reading('tesseract',1),paired_timestamp_reading('paddle',2),
+              paired_timestamp_reading('tesseract',3,clock='09:17:53')]
+    if case=='one_engine':
+        readings[1]['engine']='tesseract'
+    if case=='no_second_timestamp':
+        for r in readings:r['provenance']['lines']=r['provenance']['lines'][:-1]
+    if case=='two_supported_clocks':
+        readings.append(paired_timestamp_reading('paddle',4,clock='09:17:53'))
+    decision=summary_evidence.resolve('',readings)['transaction_datetime']
+    assert decision['value']=='2030-11-23' and decision['status']=='conflict'
+
+
 def test_two_independently_supported_payment_dates_remain_unresolved():
     observations=[paired_timestamp_reading(engine,i,short=short,full=full) for i,(engine,short,full) in enumerate([("tesseract","30/11/23","2030-11-23"),("paddle","30/11/23","2030-11-23"),("tesseract","30/11/24","2030-11-24"),("paddle","30/11/24","2030-11-24")],1)]
     decision=summary_evidence.resolve("",observations)["transaction_datetime"]
