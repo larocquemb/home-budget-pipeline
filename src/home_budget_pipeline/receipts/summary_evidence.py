@@ -7,7 +7,7 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v8'
+POLICY = 'cross-pass-summary-evidence-v9'
 
 
 def _line_confidence(reading, candidate, provenance):
@@ -73,13 +73,14 @@ def _corroborated_weekday_date(eligible):
     return next(iter(dates)) if len(dates) == 1 else None
 
 
-def _corroborated_payment_date(eligible, candidates):
+def _corroborated_payment_date(eligible, candidates, *, exact_time=False):
     """Two separate printed timestamps, independently read by two engines.
 
     Only year-first short payment dates can use an unambiguous four-digit
     merchant timestamp on another row in the same original page/pass. Require
-    matching calendar dates and clocks within one minute; return the date, not
-    an invented common timestamp. Repeated passes from one engine are not votes.
+    matching calendar dates and clocks within one minute. Exact-time selection
+    additionally requires the identical payment timestamp in both engines;
+    never average clocks. Repeated passes from one engine are not votes.
     """
     from datetime import datetime
     if not eligible or min(c['purpose_rank'] for c in eligible) != 2:
@@ -100,7 +101,8 @@ def _corroborated_payment_date(eligible, candidates):
                 continue
             if abs((datetime.fromisoformat(merchant['value'])-datetime.fromisoformat(payment['value'])).total_seconds()) > 60:
                 continue
-            identity = (source['run_uuid'],source['page_number'],payment['value'][:10])
+            identity = (source['run_uuid'],source['page_number'],
+                        payment['value'] if exact_time else payment['value'][:10])
             supported.setdefault(identity,set()).add(source['engine'])
     dates = {identity[2] for identity, engines in supported.items() if len(engines) >= 2}
     return next(iter(dates)) if len(dates) == 1 else None
@@ -266,6 +268,12 @@ def resolve(text, observations, *, scan_date=None):
                     provisional = True
                     reason = 'strong_original_reading_supported_by_scan_chronology'
             timed = {c['value'] for c in eligible if 'T' in c['value']}
+            if len(dates) == 1 and len(timed) > 1:
+                clock = _corroborated_payment_date(eligible, candidates, exact_time=True)
+                if clock:
+                    eligible = [c for c in eligible if c['value'] == clock]
+                    timed = {clock}
+                    reason = 'payment_timestamp_supported_by_separate_timestamp_and_independent_engines'
             value = next(iter(timed)) if len(dates) == 1 and len(timed) == 1 else (
                 next(iter(dates)) if len(dates) == 1 else None)
             conflict = provisional or len(dates) > 1 or len(timed) > 1
