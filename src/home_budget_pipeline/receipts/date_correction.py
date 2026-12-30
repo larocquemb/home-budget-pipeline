@@ -32,10 +32,12 @@ def _read(cur, sha, lock=False):
     return {'version': version, 'snapshot': snapshot}
 
 
-def correct(connect, sha, value, reason, *, actor_user, expected_version=None, apply=False):
+def correct(connect, sha, value, reason, *, actor_user, expected_version=None, apply=False, source_decision=None, source_artifact=None):
     from psycopg.types.json import Jsonb
     from .evidence import record_ocr_feedback
     value = normalize_datetime(value)
+    if source_decision is not None and normalize_datetime(source_decision.get('value'))!=value:
+        raise ValueError('Extracted timestamp must match its retained source decision')
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
         raise ValueError('A correction reason is required (at most 2000 characters)')
     if not actor_user or not actor_user.strip():
@@ -56,22 +58,34 @@ def correct(connect, sha, value, reason, *, actor_user, expected_version=None, a
             if before['version'] != expected_version:
                 raise ValueError('Receipt changed; reload and preview before applying')
             audit_id = str(uuid.uuid4())
-            cur.execute('UPDATE budget.receipt_evidence SET transaction_datetime=%s,updated_at=NOW() WHERE id=%s',
-                        (value, snapshot['evidence']['id']))
+            if source_decision is None:
+                cur.execute('UPDATE budget.receipt_evidence SET transaction_datetime=%s,updated_at=NOW() WHERE id=%s',
+                            (value, snapshot['evidence']['id']))
+            else:
+                payload=dict(snapshot['evidence'].get('raw_payload') or {})
+                payload['field_decisions']={**payload.get('field_decisions',{}),'transaction_datetime':source_decision}
+                reasons=[r for r in payload.get('review_reasons',[]) if r not in ('missing_date','conflicting_ocr_transaction_datetime')]
+                if source_decision.get('status')=='conflict':reasons.append('conflicting_ocr_transaction_datetime')
+                payload['review_reasons']=reasons
+                payload['datetime_source_refresh']={'artifact':source_artifact,'actor':actor_user,'audit_id':audit_id}
+                cur.execute('UPDATE budget.receipt_evidence SET transaction_datetime=%s,raw_payload=%s,updated_at=NOW() WHERE id=%s',
+                            (value,Jsonb(payload),snapshot['evidence']['id']))
             if snapshot['expense']:
                 marker = {'audit_id': audit_id, 'reason': reason.strip(), 'actor_user': actor_user}
                 cur.execute("""UPDATE budget.expenses SET order_date=%s,transaction_datetime=%s,
-                    raw_payload=COALESCE(raw_payload,'{}'::jsonb) || jsonb_build_object('receipt_date_correction',%s::jsonb),
+                    raw_payload=COALESCE(raw_payload,'{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb),
                     updated_at=NOW() WHERE id=%s""",
-                    (value.date(), value, Jsonb(marker), snapshot['expense']['id']))
-            fields = dict((snapshot['feedback'] or {}).get('corrected_fields') or {})
-            fields['transaction_datetime'] = value.isoformat(timespec='seconds')
-            record_ocr_feedback(conn, snapshot['evidence']['id'], 'corrected', fields,
-                                notes=reason.strip(), verified_by=actor_user)
+                    (value.date(), value, 'receipt_date_correction' if source_decision is None else 'datetime_source_refresh', Jsonb(marker), snapshot['expense']['id']))
+            if source_decision is None:
+                fields = dict((snapshot['feedback'] or {}).get('corrected_fields') or {})
+                fields['transaction_datetime'] = value.isoformat(timespec='seconds')
+                record_ocr_feedback(conn, snapshot['evidence']['id'], 'corrected', fields,
+                                    notes=reason.strip(), verified_by=actor_user)
             after = _read(cur, sha)
             cur.execute('''INSERT INTO lineage.receipt_events(id,source_sha256,source_reference,payload)
                 VALUES (%s,%s,%s,%s)''', (audit_id, sha, snapshot['evidence']['source_reference'],
-                Jsonb(json.loads(json.dumps({'event': 'receipt_date_corrected', 'actor_user': actor_user,
+                Jsonb(json.loads(json.dumps({'event': 'receipt_date_corrected' if source_decision is None else 'receipt_datetime_extracted', 'actor_user': actor_user,
+                    'source_artifact':source_artifact,
                     'reason': reason.strip(), 'before': snapshot, 'after': after['snapshot']}, default=str)))))
         conn.commit()
         return {'apply': True, 'audit_id': audit_id, 'version': after['version'], 'new_datetime': value}

@@ -206,7 +206,8 @@ def upsert_evidence(conn, receipt, schema: str = "budget", evidence_type: str = 
                      WHERE f.evidence_id={schema}.receipt_evidence.id
                        AND f.corrected_fields ? 'transaction_datetime'
                 ) THEN {schema}.receipt_evidence.transaction_datetime ELSE EXCLUDED.transaction_datetime END,
-                merchant = COALESCE(EXCLUDED.merchant, {schema}.receipt_evidence.merchant),
+                merchant = CASE WHEN {schema}.receipt_evidence.raw_payload->'merchant_review'->>'source_sha256'=EXCLUDED.source_sha256
+                    THEN {schema}.receipt_evidence.merchant ELSE COALESCE(EXCLUDED.merchant, {schema}.receipt_evidence.merchant) END,
                 receipt_id = EXCLUDED.receipt_id,
                 total = EXCLUDED.total,
                 payment_method = EXCLUDED.payment_method,
@@ -220,7 +221,8 @@ def upsert_evidence(conn, receipt, schema: str = "budget", evidence_type: str = 
                     THEN jsonb_build_object('duplicate_merge',{schema}.receipt_evidence.raw_payload->'duplicate_merge')
                     ELSE '{{}}'::jsonb END || CASE WHEN {schema}.receipt_evidence.raw_payload ? 'receipt_deleted'
                     THEN jsonb_build_object('receipt_deleted',{schema}.receipt_evidence.raw_payload->'receipt_deleted')
-                    ELSE '{{}}'::jsonb END,
+                    ELSE '{{}}'::jsonb END || CASE WHEN {schema}.receipt_evidence.raw_payload->'merchant_review'->>'source_sha256'=EXCLUDED.source_sha256
+                    THEN jsonb_build_object('merchant_review',{schema}.receipt_evidence.raw_payload->'merchant_review') ELSE '{{}}'::jsonb END,
                 updated_at = NOW()
             RETURNING id
             """,

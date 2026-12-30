@@ -187,7 +187,7 @@ class ReceiptImageError(ValueError):
 
 def render_images(bundle: dict, *, root: Path | None = None) -> tuple[list[dict], list[dict]]:
     """Stream hash-verified sources; send at most two bounded page images."""
-    from PIL import Image
+    from PIL import Image, ImageOps
     images, errors = [], []
     root = (root if root is not None else Path(os.getenv(
         'HOME_BUDGET_RECEIPTS_ROOT', '/data/receipts/raw/scanned/inbox'))).resolve()
@@ -195,9 +195,11 @@ def render_images(bundle: dict, *, root: Path | None = None) -> tuple[list[dict]
         if len(images) >= 2:
             break
         try:
-            path = (root / document['source_reference']).resolve()
-            if not path.is_relative_to(root):
-                raise ReceiptImageError('outside_receipt_root')
+            from .receipts.sources import resolve_reference
+            try:
+                path = resolve_reference(document['source_reference'],root)
+            except ValueError:
+                raise ReceiptImageError('outside_receipt_root') from None
             with path.open('rb') as source:
                 if os.fstat(source.fileno()).st_size > MAX_SOURCE_BYTES:
                     raise ReceiptImageError('source_too_large')
@@ -230,9 +232,9 @@ def render_images(bundle: dict, *, root: Path | None = None) -> tuple[list[dict]
                             images.append(encode_image(image, document['id'], number))
                     finally:
                         pdf.close()
-                elif path.suffix.lower() in {'.png', '.jpg', '.jpeg'}:
+                elif path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.tif', '.tiff'}:
                     with Image.open(source) as image:
-                        images.append(encode_image(image, document['id'], 1))
+                        images.append(encode_image(ImageOps.exif_transpose(image), document['id'], 1))
                 else:
                     raise ReceiptImageError('unsupported_image_format')
         except Exception as exc:

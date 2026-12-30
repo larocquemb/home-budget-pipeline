@@ -207,6 +207,31 @@ def build_parser(prog: str = "ledger") -> argparse.ArgumentParser:
     from .receipts.identities import run as refresh_identities
     identities.set_defaults(handler=refresh_identities)
 
+    review_identity=receipt_commands.add_parser('review-identities',help='Extract merchants from original images; retain a versioned preview before audited application.')
+    review_identity.add_argument('--expense',action='append',type=int)
+    review_identity.add_argument('--profile',default='openai')
+    review_identity.add_argument('--receipt-root',default=_receipt_root_default())
+    review_identity.add_argument('--db-dsn',default=os.getenv('DATABASE_URL') or os.getenv('HOME_BUDGET_PG_DSN',''))
+    review_identity.add_argument('--reviewer',default='Paul La Rocque')
+    review_identity.add_argument('--manual-merchant')
+    review_identity.add_argument('--reason',default='')
+    review_identity.add_argument('--review-id')
+    review_identity.add_argument('--expected-version')
+    review_identity.add_argument('--apply',action='store_true')
+    from .receipts.identity_review import run as review_identity_run
+    review_identity.set_defaults(handler=review_identity_run)
+
+    refresh_datetime=receipt_commands.add_parser('refresh-datetime',help='Preview/apply datetime-only extraction from retained OCR; preserve financial and item records.')
+    refresh_datetime.add_argument('source_reference')
+    refresh_datetime.add_argument('--receipt-root',default=_receipt_root_default())
+    refresh_datetime.add_argument('--ocr-cache',default=_ocr_cache_default())
+    refresh_datetime.add_argument('--db-dsn',default=os.getenv('DATABASE_URL') or os.getenv('HOME_BUDGET_PG_DSN',''))
+    refresh_datetime.add_argument('--reviewer',default='Paul La Rocque')
+    refresh_datetime.add_argument('--expected-version')
+    refresh_datetime.add_argument('--apply',action='store_true')
+    from .receipts.datetime_refresh import run as refresh_datetime_run
+    refresh_datetime.set_defaults(handler=refresh_datetime_run)
+
     enrich = receipt_commands.add_parser(
         "enrich", help="Enrich all line items belonging to one receipt.",
     )

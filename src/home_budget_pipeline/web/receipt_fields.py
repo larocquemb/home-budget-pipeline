@@ -8,9 +8,14 @@ END)"""
 
 
 def receipt_datetime(evidence, expense=None, filename_date=None):
+    import re
     evidence, expense = evidence or {}, expense or {}
     value = evidence.get('transaction_datetime')
     decisions = (evidence.get('raw_payload') or {}).get('field_decisions') or {}
+    extracted=(decisions.get('transaction_datetime') or {}).get('value',evidence.get('extracted_transaction_datetime'))
+    if (value is not None and isinstance(extracted,str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}',extracted)
+            and str(value)[:10]==extracted and str(value)[10:].strip(' T') in ('','00:00:00')):
+        return extracted
     if value is not None or 'transaction_datetime' in decisions:
         return value
     return expense.get('transaction_datetime') or expense.get('order_date') or filename_date

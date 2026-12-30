@@ -7,7 +7,7 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v9'
+POLICY = 'cross-pass-summary-evidence-v10'
 
 
 def _line_confidence(reading, candidate, provenance):
@@ -17,13 +17,67 @@ def _line_confidence(reading, candidate, provenance):
     if not 0 <= index < len(rows):
         return None
     normalize = lambda value: ' '.join(value.split()).casefold()
-    target = normalize(rows[index])
+    indexes={index,*[n-1 for n in candidate.get('time_line_numbers',[])]}
+    if any(not 0<=n<len(rows) for n in indexes):
+        return None
+    targets={normalize(rows[n]) for n in indexes}
     values = [line.get('confidence') for line in provenance.get('lines', [])
-              if isinstance(line.get('text'), str) and normalize(line['text']) == target]
-    if not values or any(isinstance(v, bool) or not isinstance(v, (int, float))
+              if isinstance(line.get('text'), str) and normalize(line['text']) in targets]
+    observed={normalize(line['text']) for line in provenance.get('lines',[])
+              if isinstance(line.get('text'),str)}
+    if not targets.issubset(observed) or not values or any(isinstance(v, bool) or not isinstance(v, (int, float))
                          or not math.isfinite(v) or not 0 <= v <= 100 for v in values):
         return None
     return min(values)
+
+
+def _clear_receipt_clock(eligible):
+    """A clear original checkout clock corroborated by another engine.
+
+    Only receipt-role timestamps qualify. Opposing confident readings remain
+    unresolved; repeated passes cannot supply the second independent engine.
+    """
+    groups={}
+    for c in eligible:
+        s=c['source']
+        if (c['purpose_rank']!=0 or 'T' not in c['value']
+                or any(s.get(k) is None for k in ('run_uuid','page_number','engine'))):
+            continue
+        groups.setdefault((s['run_uuid'],s['page_number'],c['value']),{}).setdefault(s['engine'],[]).append(c)
+    winners=set()
+    for (run,page,value),engines in groups.items():
+        quality=[max((c.get('recognition_confidence') or 0) for c in readings) for readings in engines.values()]
+        if len(quality)<2 or sorted(quality)[-2]<90 or max(quality)<98:
+            continue
+        opponents=[c for c in eligible if 'T' in c['value'] and c['value']!=value]
+        if any(c.get('recognition_confidence') is None or c['recognition_confidence']>=90
+               or c['source'].get('run_uuid')!=run or c['source'].get('page_number')!=page for c in opponents):
+            continue
+        winners.add(value)
+    return next(iter(winners)) if len(winners)==1 else None
+
+
+def _meridiem_clock(eligible):
+    """Explicit AM/PM read by two engines can disambiguate a missing suffix."""
+    from datetime import datetime
+    groups={}
+    for c in eligible:
+        s=c['source']
+        if not c.get('meridiem') or 'T' not in c['value'] or any(s.get(k) is None for k in ('run_uuid','page_number','engine')):
+            continue
+        groups.setdefault((s['run_uuid'],s['page_number'],c['value']),set()).add(s['engine'])
+    supported=set()
+    for (run,page,value),engines in groups.items():
+        if len(engines)<2:
+            continue
+        target=datetime.fromisoformat(value)
+        others=[c for c in eligible if 'T' in c['value'] and c['value']!=value]
+        if all(not c.get('meridiem') and c['source'].get('run_uuid')==run
+               and c['source'].get('page_number')==page
+               and abs((datetime.fromisoformat(c['value'])-target).total_seconds())==43200
+               for c in others):
+            supported.add(value)
+    return next(iter(supported)) if len(supported)==1 else None
 
 
 def _scan_supported_date(eligible, scan_date):
@@ -117,14 +171,16 @@ def _independently_corroborated_date(eligible, candidates):
     """
     supported = set()
     for candidate in eligible:
-        if candidate.get('year_digits') != 4 or 'T' not in candidate['value']:
+        if (candidate.get('year_digits') not in (2,4) or 'T' not in candidate['value']
+                or candidate.get('year_digits')==2 and candidate.get('format_rank')!=2):
             continue
         source = candidate['source']
         keys = ('run_uuid', 'pass_id', 'page_number', 'engine')
         if any(source.get(k) is None for k in keys):
             continue
         date = candidate['value'][:10]
-        printed = any(other.get('year_digits') == 2
+        counterpart = 4 if candidate.get('year_digits')==2 else 2
+        printed = any(other.get('year_digits') == counterpart
             and other['value'][:10] == date
             and all(other['source'].get(k) == source[k] for k in keys)
             and abs(other['line_number'] - candidate['line_number']) >= 2
@@ -134,7 +190,7 @@ def _independently_corroborated_date(eligible, candidates):
             and other['source'].get('engine') not in (None, source['engine'])
             and other['source'].get('run_uuid') == source['run_uuid']
             and other['source'].get('page_number') == source['page_number']
-            for other in eligible)
+            for other in (candidates if counterpart==4 else eligible))
         if printed and independent:
             supported.add(date)
     return next(iter(supported)) if len(supported) == 1 else None
@@ -269,11 +325,15 @@ def resolve(text, observations, *, scan_date=None):
                     reason = 'strong_original_reading_supported_by_scan_chronology'
             timed = {c['value'] for c in eligible if 'T' in c['value']}
             if len(dates) == 1 and len(timed) > 1:
-                clock = _corroborated_payment_date(eligible, candidates, exact_time=True)
+                meridiem_clock = _meridiem_clock(eligible)
+                clock = meridiem_clock or _clear_receipt_clock(eligible) or _corroborated_payment_date(eligible, candidates, exact_time=True)
                 if clock:
                     eligible = [c for c in eligible if c['value'] == clock]
                     timed = {clock}
-                    reason = 'payment_timestamp_supported_by_separate_timestamp_and_independent_engines'
+                    reason = ('explicit_meridiem_supported_by_independent_engines' if meridiem_clock
+                              else 'clear_receipt_timestamp_supported_by_independent_engines'
+                              if eligible[0]['purpose_rank']==0
+                              else 'payment_timestamp_supported_by_separate_timestamp_and_independent_engines')
             value = next(iter(timed)) if len(dates) == 1 and len(timed) == 1 else (
                 next(iter(dates)) if len(dates) == 1 else None)
             conflict = provisional or len(dates) > 1 or len(timed) > 1

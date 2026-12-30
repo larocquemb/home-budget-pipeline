@@ -17,14 +17,14 @@ MONTHS = {
 
 MONTH_NAME_RE = re.compile(
     r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
-    r"\s+(\d{1,2})(?:,\s*|\s+)(20\d{2})(?:(?:,\s*|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]M))?)?\b",
+    r"\s+(\d{1,2})(?:,\s*|\s+)(20\d{2})(?:(?:,\s*|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]\.?\s*M\.?))?)?\b",
     re.I,
 )
 YMD_RE = re.compile(r"(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?:\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?)?(?!\d)")
 MDY_RE = re.compile(
     r"(?<![\d.$])(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*"
     r"(?:[-/.]\s*|[,;]\s*['’]?\s*)['’]?(20\d{2}|\d{2})"
-    r"(?:\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?(?:\s*([AP]M))?)?(?!\d)", re.I
+    r"(?:\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?(?:\s*([AP]\.?\s*M\.?))?)?(?!\d)", re.I
 )
 YMD2_RE = re.compile(
     r"\b(\d{2})/\s*(\d{1,2})(?:\s*[,']\s*/?\s*[,']?\s*|\s*/\s*[,']?\s*|\s+)"
@@ -45,7 +45,7 @@ def _hour_12_to_24(hour: int, ampm: Optional[str]) -> int:
         return hour
     if hour < 1 or hour > 12:
         return hour
-    if ampm.upper() == "AM":
+    if re.sub(r'[^A-Z]', '', ampm.upper()) == "AM":
         return 0 if hour == 12 else hour
     return 12 if hour == 12 else hour + 12
 
@@ -77,6 +77,31 @@ def allows_filename_date(text: str) -> bool:
     return DATE_PURPOSE_RE.search(text) is None and not transaction_datetime_evidence(text)
 
 
+def _checkout_time_rank(lines, index):
+    """Identify printed checkout/payment roles from bounded POS context."""
+    line=lines[index]
+    before='\n'.join(lines[max(0,index-3):index])
+    after='\n'.join(lines[index+1:index+4])
+    if (re.search(r'\btransaction\s*[:#]?\s*\d+',before+'\n'+line,re.I)
+            and re.search(r'\b(?:register|caisse)\b',after,re.I)):
+        return 0
+    if not re.search(r'\d{1,2}:\d{2}',line):
+        return None
+    numeric_pos=bool(re.match(r'^\s*(?:\d+\s+){3}(?=\d{1,2}[/.-])',line))
+    if ((re.search(r'\b(?:register|caisse)\b',before,re.I)
+         and re.search(r'\b(?:ticket|cashier|salesperson)\b',after,re.I))
+            or (re.search(r'\blane\s*\d',line,re.I)
+                and re.search(r'\b(?:inv|invoice|trs|transaction)\s*#',after,re.I))
+            or (numeric_pos and re.search(r'\b(?:sale\s+cashier|customer\s+copy)\b',after,re.I))):
+        return 0
+    if ((re.search(r'\bapproved\b.*\b(?:purchase|sale)\b',before,re.I)
+         and re.search(r'\bamount\s*[:;]?\s*(?:CAD\s*)?\$?\s*\d+[.,]\d{2}',before,re.I))
+            or (re.search(r'\bapplication\s+label\b',before,re.I)
+                and re.match(r'\s*approved\b',after,re.I))):
+        return 2
+    return None
+
+
 def _purpose_segments(text):
     pending = None
     promotion = False
@@ -97,6 +122,7 @@ def _purpose_segments(text):
         if not line.strip():
             continue
         labels = list(DATE_PURPOSE_RE.finditer(line))
+        checkout_rank = _checkout_time_rank(lines, line_number)
         # Contest terms span several OCR rows; a damaged "ends" on a later
         # row must not turn the closing date into an unlabeled purchase date.
         if re.search(r'\b(?:contest|sweepstakes)\b', line, re.I) and re.search(
@@ -124,16 +150,18 @@ def _purpose_segments(text):
                     pending = None
                     continue
         if not labels:
-            yield pending if pending is not None else 3, line_number, line
-            pending = None
+            yield pending if pending is not None else (checkout_rank if checkout_rank is not None else 3), line_number, line
+            pending = pending if pending == -1 and re.fullmatch(r'[A-Z]{1,3}|\d{1,3}',line.strip()) else None
             continue
         pending = None
         yield 3, line_number, line[:labels[0].start()]
         for i, label in enumerate(labels):
             value = line[label.end():labels[i+1].start() if i+1 < len(labels) else len(line)]
             rank = ranks[label.lastgroup]
+            if label.lastgroup == 'payment' and checkout_rank == 0:
+                rank = 0
             yield rank, line_number, value
-            if i == len(labels)-1 and not value.strip(' :#=-\t'):
+            if i == len(labels)-1 and not re.sub(r'^(?:on|at)\b','',value.strip(' :#=-\t'),flags=re.I).strip(' :#=-\t'):
                 pending = rank
 
 
@@ -164,7 +192,7 @@ def _date_candidates(text, *, labeled=False):
         # dates with both fields <=12 are genuinely ambiguous: retain both
         # readings rather than silently choosing a month. Existing slash-MDY
         # inputs keep their convention unless that ordering is impossible.
-        if (value is None and len(m.group(3)) == 4) or first == second == '-':
+        if (value is None and (len(m.group(3))==4 or m.group(7))) or first == second == '-':
             day_first = _iso(year + 2000 if year < 100 else year, int(m.group(2)), int(m.group(1)),
                 _hour_12_to_24(int(m.group(4) or 0), m.group(7)), int(m.group(5) or 0), int(m.group(6) or 0), m.group(4) is not None)
             if day_first and day_first not in values:
@@ -193,11 +221,17 @@ def _date_candidates(text, *, labeled=False):
                 yield 5, digits.start()+m.start(), value
 
 
-def _with_labeled_time(value: str, line_number: int, lines: list[str]) -> str:
+def _with_labeled_time(value: str, line_number: int, lines: list[str], *, time_sources=None, time_details=None) -> str:
     """Join a date to an explicit time on its own or an adjacent time-only row."""
     if 'T' in value:
         return value
-    time_re = re.compile(r'\btime\s*[:;]?\s*(\d{1,2}):\s*(\d{2})(?::\s*(\d{2}))?\s*([AP]M)?\b', re.I)
+    label = r'(?:auth(?:orization)?\s+)?(?:time(?:/heure)?|heure(?:/time)?)'
+    clock = r'(\d{1,2}):\s*(\d{2})(?::\s*(\d{2}))?\s*([AP]\.?\s*M\.?)?'
+    time_re = re.compile(r'\b'+label+r'\s*[:;]*\s*'+clock+r'\b', re.I)
+    clock_re = re.compile(clock, re.I)
+    label_re = re.compile(label+r'\s*[:;]*', re.I)
+    register_re = re.compile(r'^\s*(?:register|caisse)(?:/(?:register|caisse))?\s*[:;]', re.I)
+    readings={}
     # Terminal OCR can place response/auth rows between DATE and TIME. Cross
     # only recognized terminal rows, with a four-row bound in each direction.
     indexes = [line_number]
@@ -207,10 +241,16 @@ def _with_labeled_time(value: str, line_number: int, lines: list[str]) -> str:
             if not 0 <= index < len(lines):
                 break
             row = lines[index].strip()
-            if time_re.fullmatch(row):
+            if time_re.fullmatch(row) or (register_re.search(row) and time_re.search(row)):
                 indexes.append(index)
                 break
-            if not re.fullmatch(r'(?:RESP(?:ONSE)?\b.*|AUTH\b.*|APPR(?:OVAL)?\b.*|RF|\d{1,6})?', row, re.I):
+            if label_re.fullmatch(row) and index+1<len(lines):
+                match=clock_re.fullmatch(lines[index+1].strip())
+                if match:
+                    readings[index]=(match,[index+1,index+2])
+                    indexes.append(index)
+                    break
+            if not re.fullmatch(r'(?:RESP(?:ONSE)?\b.*|AUTH\b.*|APPR(?:OVAL)?\b.*|RF|\d{1,6}|(?:Register|Caisse)(?:/(?:Register|Caisse))?\s*[:;]\s*\d+|Transaction\s+Type\s*:\s*(?:Sale|Purchase|Refund))?', row, re.I):
                 break
     for index in indexes:
         if not 0 <= index < len(lines):
@@ -218,11 +258,19 @@ def _with_labeled_time(value: str, line_number: int, lines: list[str]) -> str:
         line = lines[index].strip()
         if any(m.lastgroup == 'metadata' for m in DATE_PURPOSE_RE.finditer(line)):
             continue
-        match = time_re.search(line) if index == line_number else time_re.fullmatch(line)
+        if index in readings:
+            match,source_lines=readings[index]
+        else:
+            match = time_re.search(line) if index == line_number or register_re.search(line) else time_re.fullmatch(line)
+            source_lines=[index+1]
         if match:
             timestamp = _iso(int(value[:4]), int(value[5:7]), int(value[8:10]),
                              _hour_12_to_24(int(match[1]), match[4]), int(match[2]), int(match[3] or 0), True)
             if timestamp:
+                if time_sources is not None:
+                    time_sources.extend(source_lines)
+                if time_details is not None and match[4]:
+                    time_details['meridiem']=re.sub(r'[^A-Z]','',match[4].upper())
                 return timestamp
     return value
 
@@ -260,12 +308,43 @@ def transaction_datetime_evidence(text: str) -> list[dict]:
                         3: (YMD2_RE, 1), 4: (DAY_MONTH_NAME_RE, 3)}
             pattern, year_group = patterns.get(fmt, (None, None))
             match = pattern.match(segment, position) if pattern else None
+            time_sources=[]
+            time_details={}
+            timestamp=_with_labeled_time(value,line_number,lines,time_sources=time_sources,time_details=time_details)
             candidates.append(dict(purpose_rank=rank, format_rank=fmt, line_number=line_number + 1,
-                position=position, value=_with_labeled_time(value, line_number, lines),
+                position=position, value=timestamp,
                 year_digits=len(match[year_group]) if match else None))
+            if time_sources:
+                candidates[-1]['time_line_numbers']=time_sources
+            if time_details:
+                candidates[-1].update(time_details)
+            elif fmt in (0,2) and match and match[7]:
+                candidates[-1]['meridiem']=re.sub(r'[^A-Z]','',match[7].upper())
             weekdays = {WEEKDAYS[m.group()[:3].lower()] for m in WEEKDAY_RE.finditer(lines[line_number])}
             if len(weekdays) == 1:
                 candidates[-1]['printed_weekday'] = next(iter(weekdays))
+    # A split POS header may lose its date row while retaining a complete
+    # clock. Pair it only with a unique calendar date actually printed elsewhere
+    # in this same original page/pass, never with a filename or another pass.
+    dates={c['value'][:10] for c in candidates}
+    if len(dates)==1:
+        clock_re=re.compile(r'(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]\.?\s*M\.?)?',re.I)
+        for index,line in enumerate(lines):
+            clock=clock_re.fullmatch(line.strip())
+            if (not clock or not clock[4] or index+1>=len(lines)
+                    or not re.match(r'\s*SALE\s+CASHIER\b',lines[index+1],re.I)
+                    or not any(re.fullmatch(r'\s*\d+\s+\d+\s+\d+\s*',row)
+                               for row in lines[max(0,index-3):index])):
+                continue
+            original=next(c for c in candidates if c['value'][:10] in dates)
+            day=original['value'][:10]
+            stamp=_iso(int(day[:4]),int(day[5:7]),int(day[8:10]),
+                       _hour_12_to_24(int(clock[1]),clock[4]),int(clock[2]),int(clock[3] or 0),True)
+            if stamp:
+                candidates.append({**original,'value':stamp,'purpose_rank':0,
+                    'meridiem':re.sub('[^A-Z]','',clock[4].upper()),
+                    'time_line_numbers':[index+1],
+                    'association':'checkout_clock_with_unique_printed_date'})
     return candidates
 
 

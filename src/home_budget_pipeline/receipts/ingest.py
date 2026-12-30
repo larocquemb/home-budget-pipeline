@@ -1139,7 +1139,7 @@ def extract_receipt_id(text: str) -> Optional[str]:
 def normalize_merchant(raw: Optional[str]) -> Optional[str]:
     if not raw:
         return None
-    line = normalize_line(raw).strip("-_=|.,:; ")
+    line = normalize_line(raw).strip("-_=|.,:; \"'‘’“”")
     for pattern, replacement in MERCHANT_ALIASES:
         if pattern.search(line):
             if replacement is not None:
@@ -1176,11 +1176,20 @@ def _merchant_name_from_store_header(text: str, header: str) -> Optional[str]:
 
 def _merchant_address_line(line: str) -> bool:
     """Reject location/contact metadata when considering a retailer name."""
+    from .store_contact import PHONE
     return bool(
-        re.search(r"\b\d{1,6}\b.*\b(?:rd|road|street|st|ave|avenue|blvd|boulevard|drive|dr|lane|ln|unit|suite)\b", line, re.I)
+        re.search(r"\b\d{1,6}\b.*\b(?:rd|road|street|st|ave|avenue|b[l1]vd|boulevard|drive|dr|lane|ln|run|unit|suite)\b", line, re.I)
         or re.search(r",\s*[A-Z]{2}\s+[A-Z]\d[A-Z][A-Z0-9 ]{3,}\b", line)
         or re.match(r"^(?:telephone|phone|fax|tel)\b", line, re.I)
+        or PHONE.search(line)
+        or re.search(r'https?\s*:\s*//|www\s*[.,]',line,re.I)
+        or re.fullmatch(r"[A-Za-z][A-Za-z .'-]*,?\s+(?:AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)(?:\s+[A-Z][0-9OS][A-Z]\s*[0-9OS][A-Z][0-9OS])?",line,re.I)
     )
+
+
+def _generic_merchant_label(line):
+    return bool(re.fullmatch(r'(?:original|copy|duplicate|invoice|receipt|paid(?:\s*/\s*pay[eé])?|order\s+summary|Canada)',line,re.I)
+                or re.match(r'^(?:batch|cust\s*er|customer|authorization|account)\s*[:#]',line,re.I))
 
 
 def _merchant_logo(line: str) -> Optional[str]:
@@ -1252,7 +1261,7 @@ def extract_merchant(text: str) -> Optional[str]:
         line = normalize_line(raw)
         if re.search(r"\b(?:store|location|branch)\s*[:#]?\s*[A-Z]*\d[\w-]*\b", line, re.I) and re.search(r"[A-Za-z]{3}", line):
             merchant = _merchant_name_from_store_header(text, line)
-            if merchant:
+            if merchant and not _generic_merchant_label(merchant) and not _merchant_address_line(merchant):
                 return merchant
     # A closing acknowledgement can corroborate a name already visible in the
     # header. Never introduce a merchant found only in footer advertising.
@@ -1275,7 +1284,7 @@ def extract_merchant(text: str) -> Optional[str]:
         line = normalize_line(raw)
         if re.search(r'\b(?:ship\s+to|bill\s+to|sold\s+to)\b',line,re.I):
             break
-        if (not line or MONEY_RE.search(line) or len(line) > 70
+        if (not line or MONEY_RE.search(line) or len(line) > 70 or _generic_merchant_label(line)
                 or _merchant_address_line(line)
                 or re.match(r'^\d{3,14}\s+.*[A-Za-z]', line)
                 or '@' in line
@@ -1938,7 +1947,8 @@ def upsert_receipt(conn, receipt: ScannedReceipt, schema: str = "budget") -> int
                 source_sha256 = EXCLUDED.source_sha256,
                 order_date = CASE WHEN expenses.raw_payload ? 'receipt_date_correction'
                     THEN expenses.order_date ELSE EXCLUDED.order_date END,
-                store_name = COALESCE(EXCLUDED.store_name, expenses.store_name),
+                store_name = CASE WHEN (expenses.raw_payload->'merchant_review'->'source_sha256s') ? EXCLUDED.source_sha256
+                    THEN expenses.store_name ELSE COALESCE(EXCLUDED.store_name, expenses.store_name) END,
                 receipt_item_subtotal = EXCLUDED.receipt_item_subtotal,
                 receipt_gst = EXCLUDED.receipt_gst,
                 receipt_pst = EXCLUDED.receipt_pst,
@@ -1951,7 +1961,9 @@ def upsert_receipt(conn, receipt: ScannedReceipt, schema: str = "budget") -> int
                 payer = EXCLUDED.payer,
                 raw_payload = CASE WHEN expenses.raw_payload ? 'receipt_date_correction'
                     THEN EXCLUDED.raw_payload || jsonb_build_object('receipt_date_correction',expenses.raw_payload->'receipt_date_correction')
-                    ELSE EXCLUDED.raw_payload END
+                    ELSE EXCLUDED.raw_payload END || CASE
+                    WHEN (expenses.raw_payload->'merchant_review'->'source_sha256s') ? EXCLUDED.source_sha256
+                    THEN jsonb_build_object('merchant_review',expenses.raw_payload->'merchant_review') ELSE '{{}}'::jsonb END
             WHERE NOT (COALESCE(expenses.raw_payload, '{{}}'::jsonb) ? 'item_allocation_correction')
               AND NOT (COALESCE(expenses.raw_payload, '{{}}'::jsonb) ? 'duplicate_merge')
               AND NOT (COALESCE(expenses.raw_payload, '{{}}'::jsonb) ? 'receipt_deleted')
