@@ -7,6 +7,9 @@ import re
 from datetime import datetime
 from typing import Optional
 
+WEEKDAYS = {name: number for number, name in enumerate(('mon','tue','wed','thu','fri','sat','sun'))}
+WEEKDAY_RE = re.compile(r"\b(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b", re.I)
+
 MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
@@ -226,6 +229,9 @@ def transaction_datetime_evidence(text: str) -> list[dict]:
             candidates.append(dict(purpose_rank=rank, format_rank=fmt, line_number=line_number + 1,
                 position=position, value=_with_labeled_time(value, line_number, lines),
                 year_digits=len(match[year_group]) if match else None))
+            weekdays = {WEEKDAYS[m.group()[:3].lower()] for m in WEEKDAY_RE.finditer(lines[line_number])}
+            if len(weekdays) == 1:
+                candidates[-1]['printed_weekday'] = next(iter(weekdays))
     return candidates
 
 

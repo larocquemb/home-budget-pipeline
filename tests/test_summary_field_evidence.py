@@ -236,3 +236,25 @@ def test_two_independently_supported_payment_dates_remain_unresolved():
     observations=[paired_timestamp_reading(engine,i,short=short,full=full) for i,(engine,short,full) in enumerate([("tesseract","30/11/23","2030-11-23"),("paddle","30/11/23","2030-11-23"),("tesseract","30/11/24","2030-11-24"),("paddle","30/11/24","2030-11-24")],1)]
     decision=summary_evidence.resolve("",observations)["transaction_datetime"]
     assert decision["value"] is None and decision["status"]=="conflict"
+
+
+def test_independent_printed_weekday_resolves_calendar_incompatible_ocr_dates():
+    texts=["DATE 01/01/2024 MON TIME 09:42","DATE 01/01/2024 MON TIME 09:42","DATE 01/01/2025 MON TIME 09:42","DATE 01/02/2024 MON TIME 09:42"]
+    readings=[{**observation(text,i),"engine":"paddle" if i==2 else "tesseract"} for i,text in enumerate(texts,1)]
+    decision=summary_evidence.resolve("",readings)["transaction_datetime"]
+    assert decision["value"]=="2024-01-01T09:42:00"
+    assert decision["date_resolution_reason"]=="date_supported_by_printed_weekday_and_independent_engines"
+    assert len({c["value"][:10] for c in decision["candidates"]})==3
+
+
+@pytest.mark.parametrize("case",["one_engine","weekday_conflict","two_valid_dates","different_pages"])
+def test_weekday_does_not_guess_without_unique_independent_support(case):
+    first={**observation("DATE 01/01/2024 MON TIME 09:42",1),"engine":"tesseract"}
+    second={**observation("DATE 01/01/2024 MON TIME 09:42",2),"engine":"paddle"}
+    other=observation("DATE 01/01/2025 MON TIME 09:42",3)
+    if case=="one_engine": second["engine"]="tesseract"
+    if case=="different_pages": second["page_number"]=2
+    if case=="weekday_conflict": second={**observation("DATE 01/01/2024 TUE TIME 09:42",2),"engine":"paddle"}
+    if case=="two_valid_dates": other=observation("DATE 01/08/2024 MON TIME 09:42",3)
+    decision=summary_evidence.resolve("",[first,second,other])["transaction_datetime"]
+    assert decision["value"] is None and decision["status"]=="conflict"

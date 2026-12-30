@@ -5,7 +5,28 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v6'
+POLICY = 'cross-pass-summary-evidence-v7'
+
+
+def _corroborated_weekday_date(eligible):
+    """A shared printed weekday is a calendar constraint, not an OCR vote."""
+    from datetime import datetime
+    observed = {c['printed_weekday'] for c in eligible if c.get('printed_weekday') is not None}
+    if len(observed) != 1:
+        return None
+    weekday = next(iter(observed))
+    groups = {}
+    for candidate in eligible:
+        source = candidate['source']
+        if (candidate.get('printed_weekday') != weekday
+                or any(source.get(k) is None for k in ('run_uuid','page_number','engine'))):
+            continue
+        groups.setdefault((source['run_uuid'],source['page_number']),set()).add(source['engine'])
+    if not any(len(engines) >= 2 for engines in groups.values()):
+        return None
+    dates = {c['value'][:10] for c in eligible
+             if datetime.fromisoformat(c['value']).weekday() == weekday}
+    return next(iter(dates)) if len(dates) == 1 else None
 
 
 def _corroborated_payment_date(eligible, candidates):
@@ -177,11 +198,13 @@ def resolve(text, observations):
                 independent = _independently_corroborated_date(eligible, candidates)
                 year = _corroborated_year(eligible, candidates)
                 payment = _corroborated_payment_date(eligible, candidates)
-                corroborated = independent or year or payment or _corroborated_printed_date(eligible, candidates)
+                weekday = _corroborated_weekday_date(eligible)
+                corroborated = weekday or independent or year or payment or _corroborated_printed_date(eligible, candidates)
                 if corroborated:
                     eligible = [c for c in eligible if c['value'][:10] == corroborated]
                     dates = {corroborated}
-                    reason = ('timed_date_supported_by_printed_date_and_independent_engine'
+                    reason = ('date_supported_by_printed_weekday_and_independent_engines'
+                              if weekday else 'timed_date_supported_by_printed_date_and_independent_engine'
                               if independent else 'full_year_supported_by_separately_printed_short_date'
                               if year else 'payment_date_supported_by_separate_timestamp_and_independent_engines'
                               if payment
