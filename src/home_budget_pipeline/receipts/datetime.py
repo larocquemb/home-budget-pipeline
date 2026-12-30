@@ -296,10 +296,43 @@ def extract_transaction_datetime(text: str) -> Optional[str]:
     return min(choices, key=lambda c: (c['format_rank'], c['line_number'], c['position']))['value']
 
 
+def _checkout_table_rows(lines):
+    """Bound a POS terminal/transaction/store/operator table, including column OCR.
+
+    Only numeric/date/clock rows may follow the four ordered headers. An
+    unrelated text row ends the block; ambiguous dates or clocks are not joined.
+    """
+    header = re.compile(r'\bTerm\b[\s=—–:-]+Tran\b[\s=—–:-]+Store\b[\s=—–:-]+Oper\b\s*[:;]?', re.I)
+    clock = re.compile(r'(?:\d+\s+)*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*')
+    result = {}
+    for start, line in enumerate(lines):
+        if not re.match(r'^\s*Term\b', line, re.I):
+            continue
+        for end in range(start, min(start+4, len(lines))):
+            joined = '\n'.join(lines[start:end+1])
+            match = header.match(joined.strip())
+            if not match:
+                continue
+            rows = [(end, joined.strip()[match.end():].strip())]
+            for index in range(end+1, min(end+7, len(lines))):
+                value = lines[index].strip()
+                if not value or not re.fullmatch(r'[\d\s/.:—–~-]+', value):
+                    break
+                rows.append((index, value))
+            dates = [(index, value) for index, value in rows
+                     if any(True for _ in _date_candidates(value, labeled=True))]
+            clocks = [(index, clock.fullmatch(value)) for index, value in rows if clock.fullmatch(value)]
+            if len(dates) == 1:
+                result[dates[0][0]] = clocks if len(clocks) == 1 else []
+            break
+    return result
+
+
 def transaction_datetime_evidence(text: str) -> list[dict]:
     """Expose purpose-ranked original readings for cross-pass field decisions."""
     candidates = []
     lines = text.splitlines()
+    checkout_rows = _checkout_table_rows(lines)
     for rank, line_number, segment in _purpose_segments(text):
         if rank < 0:
             continue
@@ -311,6 +344,15 @@ def transaction_datetime_evidence(text: str) -> list[dict]:
             time_sources=[]
             time_details={}
             timestamp=_with_labeled_time(value,line_number,lines,time_sources=time_sources,time_details=time_details)
+            if line_number in checkout_rows:
+                rank = 0
+                if 'T' not in timestamp and checkout_rows[line_number]:
+                    clock_line, clock = checkout_rows[line_number][0]
+                    joined = _iso(int(value[:4]), int(value[5:7]), int(value[8:10]),
+                                  int(clock[1]), int(clock[2]), int(clock[3] or 0), True)
+                    if joined:
+                        timestamp = joined
+                        time_sources.append(clock_line+1)
             candidates.append(dict(purpose_rank=rank, format_rank=fmt, line_number=line_number + 1,
                 position=position, value=timestamp,
                 year_digits=len(match[year_group]) if match else None))
