@@ -204,6 +204,8 @@ def build_parser(prog: str = "ledger") -> argparse.ArgumentParser:
     identities.add_argument('--artifact-uri-prefix', default=os.getenv('OCR_ARTIFACT_URI_PREFIX'), help='Recorded logical artifact prefix when using a local cache mount.')
     identities.add_argument('--apply', action='store_true')
     identities.add_argument('--expected-version')
+    identities.add_argument('--field', dest='fields', action='append', choices=('merchant','receipt_id','payment_method','card_last4','store','store_address','store_phone','tax_registration_number'), help='Limit extraction changes to selected fields; repeat to select more than one.')
+    identities.add_argument('--missing-only', action='store_true', help='With one --field, fill only missing values; preserve existing values.')
     from .receipts.identities import run as refresh_identities
     identities.set_defaults(handler=refresh_identities)
 

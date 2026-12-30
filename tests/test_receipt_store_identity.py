@@ -3,6 +3,7 @@ import copy
 import pytest
 
 from home_budget_pipeline.receipts.ingest import extract_merchant_store
+from home_budget_pipeline.receipts.ingest import extract_store_address
 from home_budget_pipeline.receipts.identities import identity_plan
 from home_budget_pipeline.receipts.payment import extract_payment_provenance
 from home_budget_pipeline.receipts.ocr_results import OcrResultMessage, result_messages_for_receipt, receipt_from_message
@@ -52,6 +53,32 @@ def test_identity_refresh_respects_audited_field_corrections():
     change, = identity_plan([before])['changes']
     assert change['after']['merchant'] == before['merchant']
     assert change['after']['card_last4'] is None
+
+
+@pytest.mark.parametrize('address', [
+    '45 Example Street - Unit 7', '45 Example Street, Suite 7',
+    '45 Example Street NW Unit 7', 'Unit 7-45 Example Street',
+])
+def test_street_units_and_directions_are_source_address_text(address):
+    assert extract_store_address('Example Mart\n'+address+'\nExampleville MB') == address
+
+
+def test_customer_address_and_product_text_are_not_store_addresses():
+    assert extract_store_address('Example Mart\nBill To\n45 Example Street - Unit 7') is None
+    assert extract_store_address('Example Mart\n45 Example Street - Unit 7 $12.34') is None
+
+
+def test_scoped_address_plan_preserves_other_extracted_and_reviewed_values():
+    before=row()
+    before.update(raw_text='Weak header\n45 Example Street - Unit 7\n[Visa 1234]',
+                  merchant='Source reviewed brand',card_last4='9876')
+    plan=identity_plan([before],fields=['store_address'])
+    change,=plan['changes']
+    assert plan['fields']==['store_address']
+    assert {k for k in change['after'] if change['after'][k]!=change['before'][k]}=={'store_address'}
+    assert change['after']['store_address']=='45 Example Street - Unit 7'
+    before['raw_payload']['store_address']=change['after']['store_address']
+    assert not identity_plan([before],fields=['store_address'])['changes']
 
 
 @pytest.mark.parametrize('label,last4', [('CHIP','4321'),('Contactless','4321'),('Member',None),('Loyalty',None),('',None)])
