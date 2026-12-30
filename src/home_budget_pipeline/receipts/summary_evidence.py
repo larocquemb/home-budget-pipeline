@@ -1,11 +1,52 @@
 """Resolve summary fields across retained OCR readings without majority guesses."""
 import json
+import math
+from datetime import date
 
 from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v7'
+POLICY = 'cross-pass-summary-evidence-v8'
+
+
+def _line_confidence(reading, candidate, provenance):
+    """Use the candidate's actual row, never the confidence of a nearby label."""
+    rows = reading.splitlines()
+    index = candidate['line_number'] - 1
+    if not 0 <= index < len(rows):
+        return None
+    normalize = lambda value: ' '.join(value.split()).casefold()
+    target = normalize(rows[index])
+    values = [line.get('confidence') for line in provenance.get('lines', [])
+              if isinstance(line.get('text'), str) and normalize(line['text']) == target]
+    if not values or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                         or not math.isfinite(v) or not 0 <= v <= 100 for v in values):
+        return None
+    return min(values)
+
+
+def _scan_supported_date(eligible, scan_date):
+    """Propose an observed date using recognition quality and scan chronology.
+
+    The scanner timestamp is supporting context, not the purchase date. Only a
+    unique, strongly read full-year original within 31 days before scanning can
+    win over known weak alternatives. Preserve review and every candidate.
+    Historical receipts and missing/strong conflicting evidence remain unresolved.
+    """
+    if scan_date is None or any(c.get('recognition_confidence') is None for c in eligible):
+        return None
+    strong = [c for c in eligible if c['recognition_confidence'] >= 95
+              and c.get('year_digits') == 4 and c['purpose_rank'] <= 2
+              and c['source'].get('variant') == 'raw'
+              and 0 <= (scan_date - date.fromisoformat(c['value'][:10])).days <= 31]
+    dates = {c['value'][:10] for c in strong}
+    if len(dates) != 1:
+        return None
+    target = next(iter(dates))
+    if any(c['value'][:10] != target and c['recognition_confidence'] >= 90 for c in eligible):
+        return None
+    return target
 
 
 def _corroborated_weekday_date(eligible):
@@ -155,7 +196,7 @@ def _corroborated_year(eligible, candidates):
     return None
 
 
-def resolve(text, observations):
+def resolve(text, observations, *, scan_date=None):
     """Keep field candidates and pass/line references; equal-purpose conflicts review."""
     sources = []
     from .ingest import _looks_like_tesseract_tsv
@@ -169,7 +210,7 @@ def resolve(text, observations):
             line['text'] for line in provenance.get('lines', []) if isinstance(line.get('text'), str))
         if reading and not _looks_like_tesseract_tsv(reading):
             sources.append((reading, {k: observation.get(k) for k in
-                            ('run_uuid', 'pass_id', 'page_number', 'engine', 'variant')}))
+                            ('run_uuid', 'pass_id', 'page_number', 'engine', 'variant')}, provenance))
     # The consensus can contain spliced errors. Prefer original observations
     # whenever available; legacy/text-only inputs retain their ordinary parser.
     if not sources:
@@ -186,12 +227,15 @@ def resolve(text, observations):
     result.update(resolve_header(observations))
     for field, extractor in [('transaction_datetime', transaction_datetime_evidence),
                              ('card_last4', card_last4_evidence)]:
-        candidates = [{**candidate, 'source': source} for reading, source in sources
-                      for candidate in extractor(reading)]
+        candidates = [{**candidate, 'source': source,
+                       **({'recognition_confidence': _line_confidence(reading, candidate, provenance)}
+                          if field == 'transaction_datetime' else {})}
+                      for reading, source, provenance in sources for candidate in extractor(reading)]
         if not candidates:
             continue
         eligible = candidates
         reason = 'unambiguous_original_readings'
+        provisional = False
         if field == 'transaction_datetime':
             rank = min(c['purpose_rank'] for c in candidates)
             eligible = [c for c in candidates if c['purpose_rank'] == rank]
@@ -212,10 +256,19 @@ def resolve(text, observations):
                               if year else 'payment_date_supported_by_separate_timestamp_and_independent_engines'
                               if payment
                               else 'timed_date_supported_by_separately_printed_short_date')
+            if len(dates) > 1:
+                proposed = _scan_supported_date(eligible, scan_date)
+                if proposed:
+                    eligible = [c for c in eligible if c['value'][:10] == proposed
+                                and c['recognition_confidence'] >= 95
+                                and c['source'].get('variant') == 'raw']
+                    dates = {proposed}
+                    provisional = True
+                    reason = 'strong_original_reading_supported_by_scan_chronology'
             timed = {c['value'] for c in eligible if 'T' in c['value']}
             value = next(iter(timed)) if len(dates) == 1 and len(timed) == 1 else (
                 next(iter(dates)) if len(dates) == 1 else None)
-            conflict = len(dates) > 1 or len(timed) > 1
+            conflict = provisional or len(dates) > 1 or len(timed) > 1
         else:
             values = {c['value'] for c in eligible}
             value = next(iter(values)) if len(values) == 1 else None
@@ -233,7 +286,15 @@ def apply(receipt, observations):
     from .datetime import date_part
     # Trace outcomes without placing card digits or receipt dates in logs.
     with telemetry.span('receipt.summary.field_selection', {'extraction.field_policy': POLICY}) as span:
-        decisions = resolve(receipt.text, observations)
+        from pathlib import Path
+        from .inbox_filing import dated_reference
+        reference = dated_reference(Path(receipt.path).name)
+        scan_date = date.fromisoformat(reference.split('/')[0]) if reference else None
+        decisions = resolve(receipt.text, observations, scan_date=scan_date)
+        if scan_date and 'transaction_datetime' in decisions:
+            decisions['transaction_datetime']['scan_context'] = {
+                'date': scan_date.isoformat(), 'source': 'scanner_filename_timestamp',
+                'role': 'supporting_context_only'}
         for name, decision in decisions.items():
             span.set_attribute('extraction.' + name + '.status', decision['status'])
             span.set_attribute('extraction.' + name + '.candidate_count', len(decision['candidates']))

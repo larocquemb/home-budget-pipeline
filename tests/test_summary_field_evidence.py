@@ -259,3 +259,37 @@ def test_weekday_does_not_guess_without_unique_independent_support(case):
     if case=="two_valid_dates": other=observation("DATE 01/08/2024 MON TIME 09:42",3)
     decision=summary_evidence.resolve("",[first,second,other])["transaction_datetime"]
     assert decision["value"] is None and decision["status"]=="conflict"
+
+
+def test_scan_chronology_supports_strong_original_without_erasing_review():
+    from datetime import date
+    strong = observation('DATE 07/12/2031', 1, variant='raw')
+    weak = observation('DATE 07/12/2021', 2, variant='raw')
+    strong['provenance']['lines'][0]['confidence'] = 96
+    weak['provenance']['lines'][0]['confidence'] = 70
+    decision = summary_evidence.resolve('', [strong, weak], scan_date=date(2031, 7, 13))['transaction_datetime']
+    assert decision['value'] == '2031-07-12'
+    assert decision['status'] == 'conflict'
+    assert len(decision['candidates']) == 2
+    assert decision['date_resolution_reason'] == 'strong_original_reading_supported_by_scan_chronology'
+
+
+@pytest.mark.parametrize('change', ['old_scan', 'future_purchase', 'unknown_confidence', 'strong_conflict', 'enhanced_only', 'ambiguous'])
+def test_scan_context_cannot_invent_or_force_purchase_date(change):
+    from datetime import date
+    strong = observation('DATE 07/12/2031', 1, variant='raw')
+    weak = observation('DATE 07/12/2021', 2, variant='raw')
+    strong['provenance']['lines'][0]['confidence'] = 96
+    weak['provenance']['lines'][0]['confidence'] = 70
+    scan = date(2031, 7, 13)
+    if change == 'old_scan': scan = date(2031, 12, 13)
+    if change == 'future_purchase': scan = date(2031, 7, 11)
+    if change == 'unknown_confidence': weak['provenance']['lines'][0].pop('confidence')
+    if change == 'strong_conflict': weak['provenance']['lines'][0]['confidence'] = 93
+    if change == 'enhanced_only': strong['variant'] = 'enhanced'
+    if change == 'ambiguous':
+        strong['provenance']['lines'][0]['text'] = 'DATE 07-12-2031'
+        scan = date(2031, 12, 8)
+    decision = summary_evidence.resolve('', [strong, weak], scan_date=scan)['transaction_datetime']
+    assert decision['value'] is None
+    assert decision['status'] == 'conflict'
