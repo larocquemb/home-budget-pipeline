@@ -50,6 +50,8 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
         env = {entry["name"]: entry for entry in container["env"]}
         assert env["RABBITMQ_URL"]["valueFrom"]["secretKeyRef"]["name"] == "rabbitmq-secret"
     publisher_env = {entry["name"]: entry for entry in publisher["env"]}
+    assert publisher_env["RECEIPT_ORGANIZE_INBOX"]["value"] == "true"
+    assert publisher["volumeMounts"][0]["readOnly"] is False
     worker_env = {entry["name"]: entry for entry in worker["env"]}
     assert worker_env["RECEIPT_SOURCE_ROOT"]["value"] == "/data/receipts/raw/scanned"
     assert worker_env["ELECTRONIC_RECEIPT_SOURCE_ROOT"]["value"] == "/data/receipts/raw/electronic"

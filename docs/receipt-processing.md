@@ -619,3 +619,9 @@ heartbeat shows status unavailable instead of claiming ongoing processing or
 completion. Reprocess is disabled while the request is queued, running or saving;
 the endpoint also rejects a new request during that period. Retrying the same
 request identity returns its existing queued acknowledgement.
+
+### Automatic inbox filing
+
+Scheduled intake enables `RECEIPT_ORGANIZE_INBOX=true` (or use `ledger receipts publish --organize-inbox`). Each 15-minute run files already persisted `succeeded` and `review_required` scans from `scanned/inbox` into sibling `YYYY-MM-DD` folders using the scanner timestamp in the filename, before discovering new work. A scan normally moves on the intake run following completion. Unknown filenames, failed/unprocessed scans and active work stay in inbox. Electronic sources are unchanged.
+
+Filing verifies SHA-256, preserves content, refuses conflicting destination files, and updates registry, evidence and matching expense paths with a lineage audit record. Cache copies at the new path prevent unnecessary OCR; original caches remain available to historical artifact references. Files leave inbox only after metadata commits. Matching staged copies and committed moves can be retried safely. Intake requires a writable receipt-data mount. Purchase dates, amounts, items and review status are unchanged.

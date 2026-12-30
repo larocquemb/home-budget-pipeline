@@ -1,0 +1,69 @@
+from pathlib import Path
+import hashlib
+import json
+import os
+import uuid
+
+import pytest
+
+from home_budget_pipeline.receipts.inbox_filing import dated_reference, verified_copy, file_completed
+
+
+def test_scanner_date_ignores_purchase_and_filesystem_dates():
+    assert dated_reference('0107_261230104922_001.pdf') == '2026-12-30/0107_261230104922_001.pdf'
+    assert dated_reference('2_260229120000_001.pdf') is None
+    assert dated_reference('receipt.pdf') is None
+    assert dated_reference('../2_261230120000_001.pdf') is None
+
+
+def test_copy_refuses_different_destination_and_keeps_original(tmp_path):
+    source=tmp_path/'source'; target=tmp_path/'date'/'copy'
+    source.write_bytes(b'original'); sha=hashlib.sha256(source.read_bytes()).hexdigest()
+    verified_copy(source,target,sha)
+    verified_copy(source,target,sha)
+    target.write_bytes(b'other')
+    with pytest.raises(ValueError): verified_copy(source,target,sha)
+    assert source.read_bytes()==b'original' and target.read_bytes()==b'other'
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('state',['succeeded','review_required','processing','failed'])
+def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,state):
+    import psycopg
+    from psycopg.rows import dict_row
+    root=tmp_path/'scanned'; cache=tmp_path/'cache'; (root/'inbox').mkdir(parents=True)
+    name='7_261230120000_001.pdf'; old='inbox/'+name; new='2026-12-30/'+name
+    source=root/old; source.write_bytes(uuid.uuid4().bytes); sha=hashlib.sha256(source.read_bytes()).hexdigest()
+    old_cache=cache/(old+'.json'); old_cache.parent.mkdir(parents=True); old_cache.write_text('{"retained":"original OCR"}')
+    conn=psycopg.connect(os.environ['TEST_DATABASE_URL'],row_factory=dict_row)
+    expense=None
+    try:
+        with conn.transaction():
+            expense=conn.execute("INSERT INTO budget.expenses(source,order_id,source_sha256,source_reference,expense_total) VALUES ('scanned',%s,%s,%s,12.34) RETURNING id",(str(uuid.uuid4()),sha,old)).fetchone()['id']
+            conn.execute('INSERT INTO ingest.receipts(source_sha256,source_reference) VALUES (%s,%s)',(sha,old))
+            conn.execute("INSERT INTO ingest.receipt_processing_status(source_sha256,status,completed_at) VALUES (%s,%s,NOW())",(sha,state))
+            conn.execute("INSERT INTO budget.receipt_evidence(expense_pk,evidence_type,source_sha256,source_reference,raw_text) VALUES (%s,'scanned',%s,%s,'original OCR')",(expense,sha,old))
+            before=conn.execute('SELECT id,expense_total,transaction_datetime FROM budget.expenses WHERE id=%s',(expense,)).fetchone()
+        result=file_completed(conn,root,cache,actor='Test intake')
+        done=state in ('succeeded','review_required')
+        assert result['filed']==int(done)
+        assert source.exists() != done
+        if done:
+            assert hashlib.sha256((root/new).read_bytes()).hexdigest()==sha
+            assert (cache/(new+'.json')).read_bytes()==old_cache.read_bytes()
+            assert file_completed(conn,root,cache)['filed']==0
+        with conn.transaction():
+            assert conn.execute('SELECT id,expense_total,transaction_datetime FROM budget.expenses WHERE id=%s',(expense,)).fetchone()==before
+            for table in ('ingest.receipts','budget.receipt_evidence','budget.expenses'):
+                assert conn.execute('SELECT source_reference FROM '+table+' WHERE source_sha256=%s',(sha,)).fetchone()['source_reference']==(new if done else old)
+            events=conn.execute('SELECT payload FROM lineage.receipt_events WHERE source_sha256=%s',(sha,)).fetchall()
+            assert len(events)==int(done)
+            if done: assert events[0]['payload']['before']['budget.receipt_evidence'][0]['raw_text']=='original OCR'
+    finally:
+        conn.rollback()
+        with conn.transaction():
+            conn.execute('DELETE FROM lineage.receipt_events WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM ingest.receipts WHERE source_sha256=%s',(sha,))
+            if expense: conn.execute('DELETE FROM budget.expenses WHERE id=%s',(expense,))
+        conn.close()

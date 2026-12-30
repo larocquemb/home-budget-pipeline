@@ -930,6 +930,8 @@ def consume_worker(
 
 
 def add_arguments(parser, mode: str) -> None:
+    if mode == "publish":
+        parser.add_argument("--organize-inbox", action="store_true", default=os.getenv("RECEIPT_ORGANIZE_INBOX") == "true", help="File completed inbox scans by scanner timestamp before discovering new work.")
     parser.set_defaults(queue_mode=mode, handler=run)
     parser.add_argument("receipt_root", nargs="?", default=backlog._default_path(
         "receipts/raw/scanned", "/data/receipts/raw/scanned", "RECEIPT_SOURCE_ROOT",
@@ -949,11 +951,17 @@ def _publish_normal(args, topology):
     conn = backlog.scan._db_connect(args.db_dsn)
     try:
         with guard.serialized(conn):
+            filing = None
+            if getattr(args, "organize_inbox", False):
+                from .inbox_filing import file_completed
+                filing = file_completed(conn, Path(args.receipt_root), Path(args.ocr_cache))
             messages, summary = publication_plan(
                 conn, Path(args.receipt_root).expanduser().resolve(), args.ingest_schema,
                 cache_dir=Path(args.ocr_cache).expanduser().resolve())
             messages, skipped = guard.eligible(conn, messages, topology.work)
             summary.update(published=len(messages), skipped_inflight=skipped)
+            if filing is not None:
+                summary["inbox_filing"] = filing
             batch_id = str(uuid4()) if messages else None
             if messages:
                 connection = connect_broker(args.rabbitmq_url)
