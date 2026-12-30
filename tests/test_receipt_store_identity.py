@@ -55,6 +55,14 @@ def test_identity_refresh_respects_audited_field_corrections():
     assert change['after']['card_last4'] is None
 
 
+def test_identifier_refresh_clears_legacy_metadata_without_overriding_review():
+    before=row();before.update(raw_text='Example Mart\nTransaction Type: Sale',receipt_id='Type')
+    plan=identity_plan([before],fields=['receipt_id'])
+    assert plan['changes'][0]['after']['receipt_id'] is None
+    before['feedback_fields']=[{'receipt_id':'Type'}]
+    assert not identity_plan([before],fields=['receipt_id'])['changes']
+
+
 @pytest.mark.parametrize('address', [
     '45 Example Street - Unit 7', '45 Example Street, Suite 7',
     '45 Example Street NW Unit 7', 'Unit 7-45 Example Street',

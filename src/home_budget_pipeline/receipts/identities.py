@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from .store_contact import extract_store_contact
 from .ingest import extract_merchant_store, extract_store_address, extract_receipt_id, pdf_merchant_hint, sha256_file
+from .ingest import RECEIPT_ID_METADATA
 from .payment import extract_payment_provenance
 
 
@@ -33,7 +34,8 @@ def identity_plan(rows, fields=None):
         payment = extract_payment_provenance(text)
         new = {'merchant': merchant or (old['merchant'] if old['merchant'] != store else None), 'store': store or old['store'],
                'store_address': extract_store_address(text, observations=row.get('ocr_observations', [])) or old['store_address'],
-               'receipt_id': extract_receipt_id(text) or old['receipt_id'],
+               'receipt_id': extract_receipt_id(text) or (old['receipt_id']
+                    if (old['receipt_id'] or '').strip().casefold() not in RECEIPT_ID_METADATA else None),
                'payment_method': payment.payment_method or old['payment_method'],
                'card_last4': payment.card_last4 or old['card_last4']}
         contact = extract_store_contact(text, observations=row.get('ocr_observations', []))
