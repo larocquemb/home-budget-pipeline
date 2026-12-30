@@ -16,6 +16,34 @@ from home_budget_pipeline.web.queries import LedgerQueryService
 pytestmark=pytest.mark.integration
 
 
+def test_missing_address_refresh_preserves_existing_addresses_and_other_fields(capsys):
+    dsn=os.environ['TEST_DATABASE_URL'];sha=uuid.uuid4().hex+uuid.uuid4().hex
+    with psycopg.connect(dsn,row_factory=dict_row) as conn:
+        pk=conn.execute("INSERT INTO budget.expenses(source,order_id,store_name,expense_total) VALUES ('scanned',%s,'Reviewed brand',12.34) RETURNING id",(sha,)).fetchone()['id']
+        ev=conn.execute('''INSERT INTO budget.receipt_evidence(expense_pk,evidence_type,source_reference,source_sha256,merchant,card_last4,raw_text,raw_payload)
+            VALUES (%s,'scanned',%s,%s,'Reviewed brand','9876','Weak header\n45 Example Street - Unit 7\n[Visa 1234]','{"store_phone":"verified"}') RETURNING id''',
+            (pk,sha+'.pdf',sha)).fetchone()['id']
+        before=conn.execute('SELECT * FROM budget.expenses WHERE id=%s',(pk,)).fetchone()
+    args=SimpleNamespace(db_dsn=dsn,source_reference=sha+'.pdf',fields=['store_address'],missing_only=True,apply=False,expected_version=None)
+    try:
+        identities.run(args);plan=json.loads(capsys.readouterr().out)
+        assert len(plan['changes'])==1
+        args.apply=True;args.expected_version=plan['version'];identities.run(args);capsys.readouterr()
+        args.apply=False;identities.run(args);assert json.loads(capsys.readouterr().out)['scanned']==0
+        with psycopg.connect(dsn,row_factory=dict_row) as conn:
+            assert conn.execute('SELECT * FROM budget.expenses WHERE id=%s',(pk,)).fetchone()==before
+            e=conn.execute('SELECT * FROM budget.receipt_evidence WHERE id=%s',(ev,)).fetchone()
+            assert e['merchant']=='Reviewed brand' and e['card_last4']=='9876'
+            assert e['raw_payload']=={'store_phone':'verified','store_address':'45 Example Street - Unit 7'}
+            event=conn.execute('SELECT payload FROM lineage.receipt_events WHERE source_sha256=%s',(sha,)).fetchone()['payload']
+            assert event['fields']==['store_address']
+    finally:
+        with psycopg.connect(dsn) as conn:
+            conn.execute('DELETE FROM lineage.receipt_events WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM budget.expenses WHERE id=%s',(pk,))
+
+
 @pytest.mark.parametrize('manual',[False,True])
 def test_image_identity_review_is_versioned_and_preserves_finances(monkeypatch,capsys,manual):
     dsn=os.environ['TEST_DATABASE_URL'];sha=uuid.uuid4().hex+uuid.uuid4().hex

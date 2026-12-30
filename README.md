@@ -773,6 +773,14 @@ repeat with `--expected-version <preview-version> --apply`. The parsed decision,
 source/cache hashes and before/after snapshots are audited. This changes the
 receipt-local date/time and its review flags without replacing amounts or items.
 
+To backfill one identity field from retained source text, preview
+`ledger --env-file .env.dev receipts refresh-identities --field store_address --missing-only`.
+Review the changes, then repeat with `--expected-version <preview-version> --apply`.
+An optional source reference selects one receipt. Field selection preserves other
+identity values; `--missing-only` preserves existing values. Deleted, merged and
+archived evidence is excluded. Each applied change has a native lineage event;
+financial, date/time and item records are preserved.
+
 ### Run locally
 
 Install the database extra and set the PostgreSQL URL:

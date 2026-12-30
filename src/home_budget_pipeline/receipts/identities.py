@@ -13,7 +13,13 @@ from .ingest import extract_merchant_store, extract_store_address, extract_recei
 from .payment import extract_payment_provenance
 
 
-def identity_plan(rows):
+IDENTITY_FIELDS = ('merchant', 'receipt_id', 'payment_method', 'card_last4',
+                   'store', 'store_address', 'store_phone', 'tax_registration_number')
+
+
+def identity_plan(rows, fields=None):
+    if fields is not None and (not fields or set(fields)-set(IDENTITY_FIELDS)):
+        raise ValueError('Select valid identity fields')
     changes = []
     inputs = []
     for row in rows:
@@ -35,6 +41,8 @@ def identity_plan(rows):
         for correction in row.get('feedback_fields') or []:
             for key in new.keys() & correction.keys():
                 new[key] = old[key]
+        if fields is not None:
+            new = {key: value if key in fields else old[key] for key, value in new.items()}
         if not text.strip():
             continue
         text_hash = hashlib.sha256(text.encode()).hexdigest()
@@ -46,12 +54,17 @@ def identity_plan(rows):
                             'source_reference': row['source_reference'], 'text_sha256': text_hash,
                             'ocr_observations_sha256': observations_hash,
                             'before': old, 'after': new})
-    version = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return {'version': version, 'scanned': len(rows), 'changes': changes, 'applied': False}
+    selected = sorted(fields) if fields is not None else list(IDENTITY_FIELDS)
+    version = hashlib.sha256(json.dumps({'fields':selected,'inputs':inputs}, sort_keys=True).encode()).hexdigest()
+    return {'version': version, 'fields': selected, 'scanned': len(rows), 'changes': changes, 'applied': False}
 
 
 def run(args):
     import psycopg
+    fields = getattr(args, 'fields', None)
+    missing_only = getattr(args, 'missing_only', False)
+    if missing_only and (not fields or len(set(fields)) != 1):
+        raise ValueError('--missing-only requires exactly one --field')
     with psycopg.connect(args.db_dsn, row_factory=dict_row) as conn:
         # Serialize with receipt reconciliation; lock selected evidence so a
         # preview cannot be applied over a newly arrived extraction.
@@ -64,9 +77,15 @@ def run(args):
                      WHERE f.evidence_id=re.id) AS feedback_fields
               FROM budget.receipt_evidence re LEFT JOIN budget.expenses e ON e.id=re.expense_pk
              WHERE COALESCE(re.raw_payload->>'source_archived','false')<>'true'
+               AND NOT (COALESCE(re.raw_payload,'{}'::jsonb) ? 'receipt_deleted')
+               AND NOT (COALESCE(re.raw_payload,'{}'::jsonb) ? 'duplicate_merge')
                AND (%s::text IS NULL OR re.source_reference=%s)
              ORDER BY re.id FOR UPDATE OF re
         ''', (args.source_reference, args.source_reference)).fetchall()
+        if missing_only:
+            field = fields[0]
+            rows = [row for row in rows if not (row.get(field) if field in row
+                    else (row.get('raw_payload') or {}).get(field))]
         # Retained text may omit a browser-export issuer title. Consult only a
         # matching original PDF, never a guessed merchant from its card label.
         from .sources import resolve_reference
@@ -100,23 +119,26 @@ def run(args):
                  'run_uuid':str(p['run_uuid']),'pass_id':p['pass_id']}
                 for p in passes if p.get('extracted_text')
             ]
-        plan = identity_plan(rows)
+        plan = identity_plan(rows, fields=fields)
         plan['observation_errors'] = observation_errors
         if args.apply:
             if args.expected_version != plan['version']:
                 raise ValueError('Identity inputs changed or --expected-version is missing; preview again')
             for change in plan['changes']:
                 new = change['after']
+                metadata = {key:new[key] for key in ('store','store_address','store_phone','tax_registration_number')
+                            if fields is None or key in fields}
                 conn.execute('''UPDATE budget.receipt_evidence
                     SET merchant=%s,receipt_id=%s,payment_method=%s,card_last4=%s,
-                        raw_payload=COALESCE(raw_payload,'{}'::jsonb)||jsonb_build_object('store',%s::text,'store_address',%s::text,'store_phone',%s::text,'tax_registration_number',%s::text),
+                        raw_payload=COALESCE(raw_payload,'{}'::jsonb)||%s::jsonb,
                         updated_at=NOW() WHERE id=%s''',
-                    (new['merchant'],new['receipt_id'],new['payment_method'],new['card_last4'],new['store'],new['store_address'],new['store_phone'],new['tax_registration_number'],change['id']))
+                    (new['merchant'],new['receipt_id'],new['payment_method'],new['card_last4'],Jsonb(metadata),change['id']))
                 conn.execute('''INSERT INTO lineage.receipt_events
                     (id,source_sha256,source_reference,payload) VALUES (%s,%s,%s,%s)''',
                     (uuid.uuid4(),change['source_sha256'],change['source_reference'],Jsonb({
                         'status':'identity_refreshed','operation':'receipt.identity-extraction.v1',
                         'basis':'retained_source_text_and_ocr_passes','text_sha256':change['text_sha256'],
+                        'fields':plan['fields'],
                         'ocr_observations_sha256':change['ocr_observations_sha256'],
                         'before':change['before'],'after':new,'plan_version':plan['version']})))
             plan['applied'] = True

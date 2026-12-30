@@ -1404,7 +1404,7 @@ def _store_street_line(line):
     number = r"(?:\d{1,5}\s*[-/]\s*)?\d{1,6}[A-Za-z]?\s+"
     street = (r"[^@\n]{2,100}\b"
         r"(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|way|court|ct|parkway|pkwy|highway|hwy|crescent|cres|place|pl|trail)"
-        r"\.?\s*(?:[NSEW]{1,2}|(?:unit|suite)\s*#?\s*[A-Za-z0-9-]+)?")
+        r"\.?\s*(?:[NSEW]{1,2}\s*)?(?:(?:[-,]\s*)?(?:unit|suite|apt)\s*#?\s*[A-Za-z0-9-]+)?")
     route = (r"(?:PTH|PR|highway|hwy|route)\s*#?\s*\d{1,4}[A-Za-z]?"
              r"(?:\s+(?:north|south|east|west|northeast|northwest|southeast|southwest|[NSEW]{1,2}))?")
     return bool(re.fullmatch(unit + number + '(?:' + street + '|' + route + ')', line, re.I))
