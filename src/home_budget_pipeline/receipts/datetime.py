@@ -111,7 +111,7 @@ def _purpose_segments(text):
         # Column OCR can emit a date-only value immediately before its label.
         # Require an entire date row and an adjacent label-only row; never
         # borrow a purpose across arbitrary receipt text or a numeric ID.
-        if not labels and line_number + 1 < len(lines) and any(
+        if not labels and pending is None and line_number + 1 < len(lines) and any(
                 pattern.fullmatch(line.strip()) for pattern in
                 (MONTH_NAME_RE, YMD_RE, MDY_RE, YMD2_RE, DAY_MONTH_NAME_RE)):
             following = lines[line_number + 1]
