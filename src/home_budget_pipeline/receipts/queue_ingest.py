@@ -295,7 +295,7 @@ def publish_confirmed(
             receipt_lineage.record(observed, 'queued', queue=exchange, batch_id=batch_id)
 
 
-def publication_plan(conn, root: Path, ingest_schema="ingest", *, cache_dir=None):
+def publication_plan(conn, root: Path, ingest_schema="ingest", *, cache_dir=None, rebuild_missing_cache=False):
     # Validate every configured source before planning or publishing any work.
     roots = source_roots(root)
     for _, physical_root in roots:
@@ -305,7 +305,7 @@ def publication_plan(conn, root: Path, ingest_schema="ingest", *, cache_dir=None
     summary = dict(discovered=0, skipped=0, exhausted=0, cache_missing=0, published=0)
     for _, physical_root in roots:
         planned, counts = _publication_plan_single(
-            conn, physical_root, ingest_schema, cache_dir=cache_dir, reference_root=root)
+            conn, physical_root, ingest_schema, cache_dir=cache_dir, reference_root=root, rebuild_missing_cache=rebuild_missing_cache)
         messages.update((m.message_id, m) for m in planned)
         for key in summary:
             summary[key] += counts[key]
@@ -314,7 +314,7 @@ def publication_plan(conn, root: Path, ingest_schema="ingest", *, cache_dir=None
 
 
 def _publication_plan_single(
-    conn, root: Path, ingest_schema: str = "ingest", *, cache_dir: Path | None = None, reference_root: Path,
+    conn, root: Path, ingest_schema: str = "ingest", *, cache_dir: Path | None = None, reference_root: Path, rebuild_missing_cache=False,
 ) -> tuple[list[ReceiptMessage], dict[str, int]]:
     """Queue unfinished receipts and refresh completed receipts missing OCR caches."""
     if not root.is_dir():
@@ -332,7 +332,7 @@ def _publication_plan_single(
         exhausted = {row[0] for row in cur.fetchall()}
     missing_cache = [
         candidate for candidate in plan.skipped
-        if not has_ocr_cache(cache_dir, reference_for(candidate.path, reference_root), candidate.source_sha256)
+        if rebuild_missing_cache and not has_ocr_cache(cache_dir, reference_for(candidate.path, reference_root), candidate.source_sha256)
     ]
     completed = {}
     if missing_cache:
@@ -930,6 +930,9 @@ def consume_worker(
 
 
 def add_arguments(parser, mode: str) -> None:
+    if mode == "publish":
+        parser.add_argument("--rebuild-missing-cache", action="store_true", help="Explicitly reprocess completed sources whose OCR cache is missing.")
+        parser.add_argument("--organize-inbox", action="store_true", default=os.getenv("RECEIPT_ORGANIZE_INBOX") == "true", help="File completed inbox scans by scanner timestamp before discovering new work.")
     parser.set_defaults(queue_mode=mode, handler=run)
     parser.add_argument("receipt_root", nargs="?", default=backlog._default_path(
         "receipts/raw/scanned", "/data/receipts/raw/scanned", "RECEIPT_SOURCE_ROOT",
@@ -949,11 +952,20 @@ def _publish_normal(args, topology):
     conn = backlog.scan._db_connect(args.db_dsn)
     try:
         with guard.serialized(conn):
+            filing = None
+            if getattr(args, "organize_inbox", False):
+                from .inbox_filing import file_completed
+                filing = file_completed(conn, Path(args.receipt_root), Path(args.ocr_cache))
+                from .inbox_filing import reconcile_locations
+                filing["reconciliation"] = reconcile_locations(conn, Path(args.receipt_root), Path(args.ocr_cache))
             messages, summary = publication_plan(
                 conn, Path(args.receipt_root).expanduser().resolve(), args.ingest_schema,
-                cache_dir=Path(args.ocr_cache).expanduser().resolve())
+                cache_dir=Path(args.ocr_cache).expanduser().resolve(),
+                rebuild_missing_cache=getattr(args, "rebuild_missing_cache", False))
             messages, skipped = guard.eligible(conn, messages, topology.work)
             summary.update(published=len(messages), skipped_inflight=skipped)
+            if filing is not None:
+                summary["inbox_filing"] = filing
             batch_id = str(uuid4()) if messages else None
             if messages:
                 connection = connect_broker(args.rabbitmq_url)

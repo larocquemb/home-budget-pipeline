@@ -188,13 +188,13 @@ def test_scheduled_publication_reprocesses_deleted_cache_and_replaces_results(br
     assert queue.process_message(normal, args) == expected
     # The completed receipt is skipped while its cache exists.
     with psycopg.connect(args.db_dsn) as conn:
-        assert queue.publication_plan(conn, tmp_path, cache_dir=cache)[0] == []
+        assert queue.publication_plan(conn, tmp_path, cache_dir=cache, rebuild_missing_cache=True)[0] == []
     cache_file.unlink()
     receipt.extraction_status = "complete"
     receipt.items[0].item_name = "Updated extraction"
     with psycopg.connect(args.db_dsn) as conn:
-        messages, summary = queue.publication_plan(conn, tmp_path, cache_dir=cache)
-        repeated, _ = queue.publication_plan(conn, tmp_path, cache_dir=cache)
+        messages, summary = queue.publication_plan(conn, tmp_path, cache_dir=cache, rebuild_missing_cache=True)
+        repeated, _ = queue.publication_plan(conn, tmp_path, cache_dir=cache, rebuild_missing_cache=True)
     assert summary["cache_missing"] == 1
     assert messages == repeated
     request = messages[0]
@@ -215,10 +215,10 @@ def test_scheduled_publication_reprocesses_deleted_cache_and_replaces_results(br
             "ON e.expense_pk = i.expense_pk WHERE e.source_sha256 = %s", (receipt.source_sha256,),
         ).fetchall()
         assert rows == [("Updated extraction",)]
-        assert queue.publication_plan(conn, tmp_path, cache_dir=cache)[0] == []
+        assert queue.publication_plan(conn, tmp_path, cache_dir=cache, rebuild_missing_cache=True)[0] == []
         # A later deletion must create a new request, not reuse the completed one.
         cache_file.unlink()
-        later, _ = queue.publication_plan(conn, tmp_path, cache_dir=cache)
+        later, _ = queue.publication_plan(conn, tmp_path, cache_dir=cache, rebuild_missing_cache=True)
         assert later[0].request_id != request.request_id
 
 
