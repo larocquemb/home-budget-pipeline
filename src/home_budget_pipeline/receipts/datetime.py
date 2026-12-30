@@ -26,7 +26,10 @@ MDY_RE = re.compile(
     r"(?:[-/.]\s*|[,;]\s*['’]?\s*)['’]?(20\d{2}|\d{2})"
     r"(?:\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?(?:\s*([AP]M))?)?(?!\d)", re.I
 )
-YMD2_RE = re.compile(r"\b(\d{2})/\s*(\d{1,2})\s*[,']?\s*/?\s*[,']?\s*(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\b")
+YMD2_RE = re.compile(
+    r"\b(\d{2})/\s*(\d{1,2})(?:\s*[,']\s*/?\s*[,']?\s*|\s*/\s*[,']?\s*|\s+)"
+    r"(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\b"
+)
 
 
 def _iso(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0, has_time: bool = False) -> Optional[str]:
@@ -54,7 +57,7 @@ DATE_PURPOSE_RE = re.compile(r"""
     (?P<transaction>\b(?:(?:transaction|purchase|sale|invoice|order)\s+date(?:/time)?
         |date\s+of\s+(?:purchase|sale|invoice|order)|purchased\s+on)\b)
   | (?P<completion>\b(?:(?:work|service)\s+completed|(?:completion|service)\s+date)\b)
-  | (?P<payment>\b(?:payment\s+date|cashier\s+date|date\s+paid|paid\s+on|date(?:/time)?(?=\s*[:;]?\s*(?:\d|$)))\b)
+  | (?P<payment>\b(?:payment\s+date|cashier\s+date|date\s+paid|paid\s+on|date(?:/?time)?(?=\s*[:;]?\s*(?:\d|$)))\b)
   | (?P<metadata>\b(?:(?:date|time)\s*(?:printed|reprinted|generated|downloaded|exported)
         |(?:print(?:ed)?|reprint(?:ed)?|generated|downloaded|exported)(?:\s*(?:date|time|on|at)|(?=\s*[:#0-9])|(?=\s*$))
         |due(?:\s+date)?|delivery(?:\s+date)?|shipped(?:\s+on)?|ship\s+date
@@ -84,7 +87,11 @@ def _purpose_segments(text):
     print_header = re.compile(
         r"^\s*\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}),\s*\d{1,2}:\d{2}\s*[AP]M(?:\s+.*)?$", re.I,
     )
-    for line_number, line in enumerate(text.splitlines()):
+    lines = text.splitlines()
+    consumed_labels = set()
+    for line_number, line in enumerate(lines):
+        if line_number in consumed_labels:
+            continue
         if browser_print and print_header.fullmatch(line):
             continue
         if not line.strip():
@@ -101,6 +108,21 @@ def _purpose_segments(text):
             else:
                 pending = None
                 continue
+        # Column OCR can emit a date-only value immediately before its label.
+        # Require an entire date row and an adjacent label-only row; never
+        # borrow a purpose across arbitrary receipt text or a numeric ID.
+        if not labels and line_number + 1 < len(lines) and any(
+                pattern.fullmatch(line.strip()) for pattern in
+                (MONTH_NAME_RE, YMD_RE, MDY_RE, YMD2_RE, DAY_MONTH_NAME_RE)):
+            following = lines[line_number + 1]
+            next_labels = list(DATE_PURPOSE_RE.finditer(following))
+            if len(next_labels) == 1:
+                label = next_labels[0]
+                if not following[:label.start()].strip() and not following[label.end():].strip(' :;#\t'):
+                    yield ranks[label.lastgroup], line_number, line
+                    consumed_labels.add(line_number + 1)
+                    pending = None
+                    continue
         if not labels:
             yield pending if pending is not None else 3, line_number, line
             pending = None

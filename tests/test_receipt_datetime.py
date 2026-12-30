@@ -4,6 +4,33 @@ from home_budget_pipeline.receipts.datetime import date_part, extract_transactio
 
 
 class ReceiptDatetimeTests(unittest.TestCase):
+    def test_terminal_response_codes_are_not_collapsed_year_month_day_dates(self):
+        for text in ('05/123 APPROVED', '01/027 APPROVED - THANK YOU', 'REFERENCE 08/221'):
+            with self.subTest(text=text):
+                self.assertIsNone(extract_transaction_datetime(text))
+
+    def test_year_first_terminal_dates_require_a_real_second_separator(self):
+        for text in ('DATE: 26/08/14 13:20', "DATE: 26/08,'14 13:20", 'DATE: 26/08 14 13:20'):
+            with self.subTest(text=text):
+                self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
+
+    def test_compact_datetime_label_outranks_date_like_barcode_digits(self):
+        text='DateTime: 26/08/14 13:20:00\n9912345678920200625123'
+        self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
+
+    def test_date_value_before_its_label_keeps_purpose_and_original_row(self):
+        from home_budget_pipeline.receipts.datetime import transaction_datetime_evidence
+        text='26/08/14 13:20:00\nDATE/TIME:\nREFERENCE 9912345678920200625123'
+        candidates=transaction_datetime_evidence(text)
+        self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
+        self.assertEqual(candidates[0]['purpose_rank'], 2)
+        self.assertEqual(candidates[0]['line_number'], 1)
+        self.assertEqual(candidates[-1]['purpose_rank'], 3)
+
+    def test_reverse_label_does_not_cross_an_intervening_row(self):
+        text='26/08/14 13:20:00\nOTHER TEXT\nDATE/TIME:'
+        self.assertIsNone(extract_transaction_datetime(text))
+
     def test_contest_terms_exclude_damaged_closing_date_across_rows(self):
         text = '08/14/26 13:20\nRules on Contest website. Open to\nresidents of Canada.\nCootest ands Feb 28 2028.\nSkill testing question required.'
         self.assertEqual(extract_transaction_datetime(text), '2026-08-14T13:20:00')
