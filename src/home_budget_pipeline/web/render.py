@@ -59,6 +59,7 @@ table {{ width:100%; border-collapse:collapse; font-size:.92rem; }}
 th, td {{ padding:.55rem .65rem; border-bottom:1px solid #8884; text-align:left; vertical-align:top; }}
 th {{ position:sticky; top:0; background:Canvas; }}
 .num {{ text-align:right; white-space:nowrap; }}
+.datetime {{ white-space:nowrap; }}
 .review {{ font-weight:700; }}
 .muted {{ opacity:.7; }}
 .toolbar {{ display:flex; flex-wrap:wrap; gap:.75rem; align-items:end; margin:1rem 0; }}

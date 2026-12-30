@@ -10,6 +10,32 @@ from home_budget_pipeline.receipts.parallel_ingest import _persist_transaction_d
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.parametrize('value',['2026-07-09T11:25:13','2026-07-09'])
+def test_source_datetime_refresh_preserves_money_items_and_manual_feedback(receipt,value):
+    service,sha,pk,*_=receipt
+    with service._connect() as conn:
+        conn.execute("UPDATE budget.receipt_evidence SET raw_payload=COALESCE(raw_payload,'{}'::jsonb)||%s::jsonb WHERE source_sha256=%s",
+                     ('{"review_reasons":["conflicting_ocr_transaction_datetime","item_total_mismatch"]}',sha))
+    before=service._fetch('SELECT * FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,))[0]
+    expense_before=service._fetch('SELECT * FROM budget.expenses WHERE id=%s',(pk,))[0]
+    items=service._fetch('SELECT * FROM budget.expense_items WHERE expense_pk=%s ORDER BY id',(pk,))
+    feedback_before=service._fetch('SELECT * FROM budget.receipt_ocr_feedback WHERE evidence_id=%s',(before['id'],))
+    decision={'value':value,'status':'selected','policy':'synthetic-source-extraction','candidates':[]}
+    preview=correct(service._connect,sha,value,'Source evidence',actor_user='test-operator')
+    result=correct(service._connect,sha,value,'Source evidence',actor_user='test-operator',apply=True,
+                   expected_version=preview['version'],source_decision=decision,source_artifact={'cache_sha256':'a'*64})
+    after=service._fetch('SELECT * FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,))[0]
+    for key in ('raw_text','page_text','total','source_sha256','expense_pk'):assert after[key]==before[key]
+    assert after['raw_payload']['review_reasons']==['item_total_mismatch']
+    assert after['raw_payload']['field_decisions']['transaction_datetime']==decision
+    assert service._fetch('SELECT * FROM budget.expense_items WHERE expense_pk=%s ORDER BY id',(pk,))==items
+    assert service._fetch('SELECT * FROM budget.receipt_ocr_feedback WHERE evidence_id=%s',(before['id'],))==feedback_before
+    expense_after=service._fetch('SELECT * FROM budget.expenses WHERE id=%s',(pk,))[0]
+    for key in expense_before.keys()-{'order_date','transaction_datetime','raw_payload','updated_at'}:assert expense_after[key]==expense_before[key]
+    audit=service._fetch('SELECT payload FROM lineage.receipt_events WHERE id=%s',(result['audit_id'],))[0]['payload']
+    assert audit['event']=='receipt_datetime_extracted' and audit['source_artifact']['cache_sha256']=='a'*64
+
+
 @pytest.fixture
 def receipt(base_receipt):
     try:

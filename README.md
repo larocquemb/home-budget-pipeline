@@ -742,6 +742,37 @@ The main browser pages include:
 
 Receipt evidence pages include a **View receipt** action. PDFs and image files are served inline only when requested. The application resolves `receipt_evidence.source_reference` beneath `RECEIPT_SOURCE_ROOT` and rejects paths that escape that configured root.
 
+### Review merchant identities from source images
+
+For logos, rotated documents, or marketplace invoices that text OCR cannot identify,
+use a configured receipt vision profile to create a retained identity preview:
+
+```text
+ledger --env-file .env.dev receipts review-identities --expense <expense-id> --profile openai
+ledger --env-file .env.dev receipts review-identities --review-id <preview-uuid> --expected-version <preview-version> --apply
+```
+
+Repeat `--expense` to select more than one purchase. The preview records source-image
+hashes, model/profile, visible supporting text, usage and original identity values.
+Review its output before applying. Application rechecks those inputs, preserves
+original OCR and financial/item records, and records the identity changes in native
+lineage events. Reapplying the same completed preview is idempotent. Unknown issuers
+remain unknown. This workflow does not fetch merchant websites or infer names from
+receipt IDs. Configured electronic roots and TIFF sources are supported.
+
+An explicitly requested manual label can be previewed for one expense with
+`--manual-merchant <label> --reason <user-instruction>`. It is recorded as manual
+review, without claiming that a model extracted the label.
+
+Receipt dates without an extracted clock display as dates, while genuine midnight
+timestamps retain their time. Date/time values stay on one line in receipt views.
+
+For a timestamp-only refresh from an unchanged original OCR cache, use
+`ledger --env-file .env.dev receipts refresh-datetime <source-reference>` and then
+repeat with `--expected-version <preview-version> --apply`. The parsed decision,
+source/cache hashes and before/after snapshots are audited. This changes the
+receipt-local date/time and its review flags without replacing amounts or items.
+
 ### Run locally
 
 Install the database extra and set the PostgreSQL URL:

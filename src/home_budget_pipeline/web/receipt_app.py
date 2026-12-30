@@ -155,6 +155,7 @@ def _receipt_list(service: LedgerQueryService, *, limit: int, offset: int,
                COALESCE(re.merchant, e.store_name) AS merchant,
                re.raw_payload->>'store' AS store,
                {RECEIPT_DATETIME_SQL} AS transaction_datetime,
+               re.raw_payload->'field_decisions'->'transaction_datetime'->>'value' AS extracted_transaction_datetime,
                COALESCE(re.total, e.expense_total) AS total,
                COALESCE(re.extraction_status, e.extraction_status) AS extraction_status,
                (COALESCE(re.raw_payload->'review_reasons' ? 'possible_missing_page_content',FALSE)
@@ -539,7 +540,7 @@ def receipts_page(
             f'<td><a href="{receipt_url(source_sha256)}">{esc(source_reference)}</a></td>'
             f"<td>{esc(receipt.get('merchant'))}</td>"
             f"<td>{esc(receipt.get('store'))}</td>"
-            f"<td>{esc(receipt.get('transaction_datetime'))}</td>"
+            f'<td class="datetime">{esc(receipt_datetime(receipt))}</td>'
             f'<td class="num">{money(receipt.get("total"))}</td>'
             f"<td>{_receipt_status_html(receipt)}</td>"
             f"<td>{esc(receipt.get('extraction_status')) if not (duplicate_expense(receipt) or receipt.get('deleted')) else 'Historical'}</td>"
@@ -754,7 +755,7 @@ def receipt_page(
 <div><strong>Address</strong><br>{esc(evidence.get('store_address') or expense.get('store_address'))}</div>
 <div><strong>Phone</strong><br>{esc(evidence.get('store_phone') or expense.get('store_phone'))}</div>
 <div><strong>Tax registration (RT)</strong><br>{esc(evidence.get('tax_registration_number') or expense.get('tax_registration_number'))}</div>
-<div><strong>Date/time</strong><br>{esc(receipt_date)}<small>{esc(receipt_date_note(evidence)) if not (duplicate or deleted) else ""}</small></div>
+<div><strong>Date/time</strong><br><span class="datetime">{esc(receipt_date)}</span><small>{esc(receipt_date_note(evidence)) if not (duplicate or deleted) else ""}</small></div>
 <div><strong>Total</strong><br>{money(total)}</div>
 <div><strong>Status</strong><br>{_receipt_status_html(receipt)}{process_control}{progress_note}</div>
 {extraction_html}

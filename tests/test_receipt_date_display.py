@@ -30,6 +30,15 @@ def test_stored_evidence_date_and_legacy_missing_evidence_keep_existing_behavior
     assert receipt_datetime({}, {}, '2031-07-12') == '2031-07-12'
 
 
+def test_date_only_evidence_does_not_display_an_invented_midnight():
+    evidence={'transaction_datetime':datetime(2031,7,12), 'raw_payload':{'field_decisions':{
+        'transaction_datetime':{'value':'2031-07-12','status':'selected'}}}}
+    assert receipt_datetime(evidence)=='2031-07-12'
+    evidence['raw_payload']['field_decisions']['transaction_datetime']['value']='2031-07-12T00:00:00'
+    assert receipt_datetime(evidence)==datetime(2031,7,12)
+    assert receipt_datetime({'transaction_datetime':datetime(2031,7,12),'extracted_transaction_datetime':'2031-07-12'})=='2031-07-12'
+
+
 def test_receipt_header_and_api_honor_date_conflict(monkeypatch):
     evidence = {'transaction_datetime': None, 'merchant': 'Example Shop', 'total': 24.60,
         'raw_payload': {'field_decisions': {'transaction_datetime': {'value': None, 'status': 'conflict'}}}}
