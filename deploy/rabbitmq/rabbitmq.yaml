@@ -62,7 +62,7 @@ spec:
               mountPath: /var/lib/rabbitmq
       containers:
         - name: rabbitmq
-          image: rabbitmq:4.1-management
+          image: rabbitmq:4.2.9-management
           ports:
             - name: amqp
               containerPort: 5672
