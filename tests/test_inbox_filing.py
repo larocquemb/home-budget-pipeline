@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from home_budget_pipeline.receipts.inbox_filing import dated_reference, verified_copy, file_completed
+from home_budget_pipeline.receipts.inbox_filing import dated_reference, verified_copy, file_completed, location_plan, reconcile_locations
 
 
 def test_scanner_date_ignores_purchase_and_filesystem_dates():
@@ -70,6 +70,19 @@ def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,stat
             events=conn.execute('SELECT payload FROM lineage.receipt_events WHERE source_sha256=%s',(sha,)).fetchall()
             assert len(events)==int(done)
             if done: assert events[0]['payload']['before']['budget.receipt_evidence'][0]['raw_text']=='original OCR'
+        if done:
+            relocated=root/'2026-12-31'/'renamed.pdf'
+            relocated.parent.mkdir()
+            (root/new).rename(relocated)
+            report=reconcile_locations(conn,root,cache,actor='Test intake')
+            assert any(m['sha256']==sha for m in report['applied_moves'])
+            assert (cache/'2026-12-31/renamed.pdf.json').read_bytes()==old_cache.read_bytes()
+            duplicate=root/'identical.pdf'
+            duplicate.write_bytes(relocated.read_bytes())
+            report=reconcile_locations(conn,root,cache)
+            assert any(d['sha256']==sha for d in report['duplicates'])
+            assert not any(m['sha256']==sha for m in report['applied_moves'])
+            assert duplicate.exists() and relocated.exists()
     finally:
         conn.rollback()
         with conn.transaction():
@@ -78,3 +91,10 @@ def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,stat
             conn.execute('DELETE FROM ingest.receipts WHERE source_sha256=%s',(sha,))
             if expense: conn.execute('DELETE FROM budget.expenses WHERE id=%s',(expense,))
         conn.close()
+
+
+def test_sha_location_plan_reports_missing_and_ambiguous_without_deletion():
+    plan=location_plan({"a":["old.pdf"],"b":["gone.pdf"],"c":["unknown.pdf"]},{"moved.pdf":"a","one.pdf":"c","two.pdf":"c"})
+    assert plan["moves"]==[{"sha256":"a","old_references":["old.pdf"],"new_reference":"moved.pdf"}]
+    assert plan["missing"][0]["sha256"]=="b"
+    assert plan["duplicates"][0]["sha256"]=="c"

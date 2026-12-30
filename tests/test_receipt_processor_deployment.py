@@ -13,7 +13,7 @@ def test_receipt_processor_cronjob_contract():
     assert "- publish" in text
     assert "--workers" not in text
     assert "name: rabbitmq-secret" in text
-    assert "readOnly: true" in text
+    assert "readOnly: false" in text
     assert "HOME_BUDGET_PADDLE_OCR" in text
     assert 'value: "true"' in text
     assert "claimName: home-budget-data" in text

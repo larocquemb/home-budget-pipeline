@@ -133,3 +133,91 @@ def file_completed(conn, root, cache_root, *, actor='receipt-intake'):
             source.unlink()
             result['filed'] += 1
     return result
+
+
+def location_plan(rows, files):
+    """Resolve known SHA identities only; never guess across ambiguous copies."""
+    report = {'moves': [], 'missing': [], 'duplicates': []}
+    for sha, references in rows.items():
+        matches = sorted(ref for ref, value in files.items() if value == sha)
+        if not matches:
+            report['missing'].append({'sha256':sha, 'references':references})
+            continue
+        if len(matches) > 1:
+            report['duplicates'].append({'sha256':sha, 'references':matches})
+        desired = next((ref for ref in references if ref in matches), None)
+        if desired is None and len(matches) == 1:
+            desired = matches[0]
+        if desired is not None and any(ref != desired for ref in references):
+            report['moves'].append({'sha256':sha,'old_references':references,'new_reference':desired})
+    return report
+
+
+def reconcile_locations(conn, root, cache_root, *, actor='receipt-intake'):
+    """Metadata-only reconciliation across configured roots; no OCR or archives."""
+    from psycopg.rows import dict_row
+    from psycopg.types.json import Jsonb
+    from .sources import source_roots
+    cache_root = Path(cache_root).resolve()
+    files, paths = {}, {}
+    for prefix, physical in source_roots(Path(root)):
+        if not physical.is_dir():
+            raise ValueError('Receipt mount unavailable; refusing reconciliation')
+        for path in physical.rglob('*'):
+            relative = path.relative_to(physical)
+            if path.is_symlink() or not path.is_file() or any(p.startswith('.') for p in relative.parts):
+                continue
+            if path.suffix.lower() not in ('.pdf','.tif','.tiff','.png','.jpg','.jpeg'):
+                continue
+            reference = prefix + relative.as_posix()
+            paths[reference] = path
+            files[reference] = digest(path)
+    with conn.transaction():
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext('budget.receipt-duplicates'))")
+            rows = {}
+            # Registry first: preserve its existing path when identical copies
+            # exist. Evidence/expense history can then use that same live path.
+            for table in ('ingest.receipts','budget.receipt_evidence','budget.expenses'):
+                cur.execute('SELECT source_sha256,source_reference FROM '+table+' WHERE source_sha256 IS NOT NULL ORDER BY source_sha256 FOR UPDATE')
+                for row in cur.fetchall():
+                    refs = rows.setdefault(row['source_sha256'], [])
+                    if row['source_reference'] and row['source_reference'] not in refs:
+                        refs.append(row['source_reference'])
+            cur.execute("""SELECT source_sha256 FROM budget.receipt_evidence GROUP BY source_sha256
+                HAVING bool_and(COALESCE(raw_payload,'{}'::jsonb) ?| ARRAY['receipt_deleted','duplicate_merge']
+                    OR COALESCE(raw_payload->>'source_archived','false')='true')""")
+            for retired in cur.fetchall():
+                rows.pop(retired['source_sha256'],None)
+            report = location_plan(rows,files)
+            applied = []
+            for move in report['moves']:
+                sha, new = move['sha256'],move['new_reference']
+                cur.execute('''SELECT 1 FROM ingest.receipt_processing_status WHERE source_sha256=%s AND status='processing'
+                    UNION ALL SELECT 1 FROM lineage.receipt_events e WHERE e.source_sha256=%s
+                    AND e.payload->>'status' IN ('queued','intake_reserved','heartbeat','running','started')
+                    AND e.occurred_at > COALESCE((SELECT completed_at FROM ingest.receipt_processing_status WHERE source_sha256=%s),'epoch') LIMIT 1''',(sha,sha,sha))
+                if cur.fetchone():
+                    continue
+                if digest(paths[new]) != sha:
+                    raise ValueError('Source changed during location reconciliation')
+                new_cache = cache_root/(new+'.json')
+                if not new_cache.is_file():
+                    for old in move['old_references']:
+                        cache = cache_root/(old+'.json')
+                        if cache.is_file() and not cache.is_symlink():
+                            verified_copy(cache,new_cache,digest(cache))
+                            break
+                before = {}
+                for table in ('ingest.receipts','budget.receipt_evidence','budget.expenses'):
+                    cur.execute('SELECT * FROM '+table+' WHERE source_sha256=%s FOR UPDATE',(sha,))
+                    before[table] = cur.fetchall()
+                    cur.execute('UPDATE '+table+' SET source_reference=%s,updated_at=NOW() WHERE source_sha256=%s AND source_reference IS DISTINCT FROM %s',(new,sha,new))
+                payload = {'event':'receipt_source_relocated','actor_user':actor,
+                           'reason':'Metadata-only SHA-256 location reconciliation; original sources and OCR retained',
+                           'before':before,'after_reference':new,'source_sha256':sha}
+                cur.execute('INSERT INTO lineage.receipt_events(id,source_sha256,source_reference,payload) VALUES (%s,%s,%s,%s)',
+                    (str(uuid.uuid4()),sha,move['old_references'][0],Jsonb(json.loads(json.dumps(payload,default=str)))))
+                applied.append(move)
+            report['applied_moves'] = applied
+    return report
