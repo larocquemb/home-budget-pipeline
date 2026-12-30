@@ -5,7 +5,7 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v4'
+POLICY = 'cross-pass-summary-evidence-v5'
 
 
 def _independently_corroborated_date(eligible, candidates):

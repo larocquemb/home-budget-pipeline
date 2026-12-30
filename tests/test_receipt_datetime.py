@@ -86,3 +86,26 @@ def test_browser_print_timestamp_is_metadata_for_any_merchant():
 
 def test_unmarked_timestamp_is_retained_without_browser_print_context():
     assert extract_transaction_datetime('8/24/27, 9:11 AM') == '2027-08-24'
+
+
+def test_unambiguous_day_first_dates_preserve_clock():
+    assert extract_transaction_datetime("23-11-2028 09:17:42") == "2028-11-23T09:17:42"
+    assert extract_transaction_datetime("23/11/2028 09:17:42") == "2028-11-23T09:17:42"
+    assert extract_transaction_datetime("11-23-2028 09:17:42") == "2028-11-23T09:17:42"
+
+
+def test_ambiguous_hyphenated_date_is_not_silently_month_first():
+    from home_budget_pipeline.receipts.datetime import transaction_datetime_evidence, allows_filename_date
+    text="PURCHASE 07-04-2028 09:17:42\nRespond by 14/04/28"
+    assert extract_transaction_datetime(text) is None
+    assert {c["value"] for c in transaction_datetime_evidence(text)} == {"2028-07-04T09:17:42","2028-04-07T09:17:42"}
+    assert not allows_filename_date(text)
+    assert extract_transaction_datetime("04-04-2028 09:17:42") == "2028-04-04T09:17:42"
+
+
+def test_ambiguous_order_remains_conflict_across_ocr_engines():
+    from home_budget_pipeline.receipts.summary_evidence import resolve
+    text="07-04-2028 09:17:42"
+    observations=[{"text":text,"engine":engine,"pass_id":i,"status":"success"} for i,engine in enumerate(["tesseract","paddle"])]
+    date=resolve(text,observations)["transaction_datetime"]
+    assert date["value"] is None and date["status"]=="conflict"
