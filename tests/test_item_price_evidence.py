@@ -116,6 +116,31 @@ def test_single_repeated_product_at_boundary_is_not_assumed_an_overlap():
     assert len(items)==2
 
 
+def test_corroborated_original_sequence_replaces_spliced_consensus_without_balancing():
+    damaged='Sauce $4.20\nDetail Wrong $8.80\nBerry Pint $2.30\nBread Rolls $3.20'
+    good='Sauce $4.20\nBerry Pint $2.30\nBread Rolls $3.20'
+    obs=[observation(good,'engine-a',1),observation(good,'engine-b',2)]
+    items,ds=resolve([damaged],obs)
+    assert [i.line_total for i in items]==[4.2,2.3,3.2]
+    assert all(d['base_source']['pass_id']==1 for d in ds if d['included'])
+    assert all({c['source']['engine'] for c in d['candidates']}=={'engine-a','engine-b'}
+               for d in ds if d['included'])
+
+
+def test_shorter_original_sequence_cannot_erase_genuine_repeated_purchases():
+    base='Sauce $4.20\nBerry Pint $2.30\nBerry Pint $2.30\nBread Rolls $3.20'
+    short='Sauce $4.20\nBerry Pint $2.30\nBread Rolls $3.20'
+    items,_=resolve([base],[observation(short,'engine-a',1),observation(short,'engine-b',2)])
+    assert [i.item_name for i in items].count('Berry Pint')==2
+
+
+def test_single_engine_cannot_replace_consensus_sequence():
+    base='Sauce $4.20\nExtra Product $1.20\nBread Rolls $3.20'
+    short='Sauce $4.20\nBread Rolls $3.20'
+    items,_=resolve([base],[observation(short,'engine-a',1),observation(short,'engine-a',2)])
+    assert 'Extra Product' in [i.item_name for i in items]
+
+
 def test_retained_geometry_pairs_price_column_without_adjacent_line_guess():
     text='Greek Yogurt\nBerry Pint\n$8.40\n$2.30'
     provenance={'lines':[dict(line_number=i+1,x=x,y=y,width=w,height=12) for i,(x,y,w) in enumerate(

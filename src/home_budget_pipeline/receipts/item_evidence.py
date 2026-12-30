@@ -8,7 +8,7 @@ from ..receipt_ocr_alternatives import align, unique_ordered_matches
 from . import ingest as scan
 from .departments import HEADING
 
-POLICY = 'ordered-item-price-evidence-v1'
+POLICY = 'ordered-item-price-evidence-v2'
 MIN_PRICE_CONFIDENCE = 90
 PRICE_CONFIDENCE_MARGIN = 15
 PRICE_ONLY = re.compile(r'-?\$?\s*\d[\d ,.]*-?\s*[A-Z]{0,2}', re.I)
@@ -191,6 +191,75 @@ def resolve(pages, observations, *, layout_pages=()):
     selected, decisions = [], []
     for page_number,page in enumerate(pages,1):
         base=rows(page,placeholders=True)
+        base_observation = None
+        # A consensus may splice a unit-price row into a product, lose a
+        # repeated purchase, or corrupt a footer label. Prefer a complete
+        # original sequence only when every price is independently observed.
+        # Repeated passes from the same engine never establish support.
+        def supported_rows(candidate, engine, run):
+            supported=set()
+            for p, reading in sources[page_number]:
+                if p.get('engine') == engine or p.get('run_uuid') != run:
+                    continue
+                for left,right in contextual_matches(candidate,reading).items():
+                    if (candidate[left]['amount'] is not None
+                            and candidate[left]['amount'] == reading[right]['amount']):
+                        supported.add(left)
+            return supported
+        alternatives=[]
+        for p, reading in sources[page_number]:
+            if (not p.get('engine') or not p.get('run_uuid') or len(reading)<2
+                    or len(reading)==len(base)):
+                continue
+            corroborated=supported_rows(reading,p['engine'],p['run_uuid'])
+            if len(corroborated)!=len(reading):
+                continue
+            # Never erase a repeated purchase merely because both engines
+            # missed one occurrence. Preserve base multiplicity per product.
+            def multiplicities(sequence):
+                counts=defaultdict(int)
+                for row in sequence:
+                    if row['amount'] is not None:
+                        counts[scan._line_key(row['name'])]+=1
+                return counts
+            counts=multiplicities(reading)
+            def repeat_count(name):
+                # Anchor the damaged name once, then count close spelling
+                # variants of that product. Do not count unrelated words that
+                # merely resemble the damaged consensus independently.
+                anchor=max(counts,key=lambda key:SequenceMatcher(None,name,key).ratio())
+                if SequenceMatcher(None,name,anchor).ratio()<.6:
+                    return 0
+                return sum(v for key,v in counts.items()
+                           if number_signature(key)==number_signature(anchor)
+                           and SequenceMatcher(None,anchor,key).ratio()>=.8)
+            if any(count>1 and repeat_count(name)<count
+                   for name,count in multiplicities(base).items()):
+                continue
+            matched=contextual_matches(base,reading)
+            # Unsupported consensus fragments can be omitted, but a
+            # corroborated product may not disappear from the original basis.
+            base_engines=defaultdict(set)
+            for q,other in sources[page_number]:
+                for left,right in contextual_matches(base,other).items():
+                    if base[left]['amount'] is not None and base[left]['amount']==other[right]['amount']:
+                        base_engines[left].add(q.get('engine'))
+            supported_base={i for i,engines in base_engines.items() if len(engines-{None})>=2}
+            if not supported_base.issubset(matched):
+                continue
+            alternatives.append((len(reading),p,reading))
+        if alternatives:
+            best=max(a[0] for a in alternatives)
+            winners=[a for a in alternatives if a[0]==best]
+            signatures={tuple((scan._line_key(r['name']),r['amount']) for r in a[2]) for a in winners}
+            if len(signatures)==1:
+                _,base_observation,_=winners[0]
+                page=base_observation.get('text') or base_observation.get('extracted_text')
+                provenance=base_observation.get('provenance') or {}
+                if isinstance(provenance,str):
+                    import json
+                    provenance=json.loads(provenance)
+                base=rows(page,placeholders=True,provenance=provenance)
         base_lines={}
         def retain(lines):
             for line in lines:
@@ -295,6 +364,8 @@ def resolve(pages, observations, *, layout_pages=()):
             gross=(max(winning,key=lambda c:c.get('confidence') or 0)['gross_value']
                    if winning else str(row['gross']) if row['gross'] is not None else None)
             decisions.append(dict(page_number=page_number,line_number=row['line_number'],
+                base_source=({k:base_observation.get(k) for k in ('run_uuid','pass_id','engine','page_number')}
+                             if base_observation else None),
                 gross_value=gross, base_confidence=row.get('confidence'),
                 included=value is not None,item_name=row['name'],original_value=str(row['amount']) if row['amount'] is not None else None,
                 value=str(value) if value is not None else None,status=status,

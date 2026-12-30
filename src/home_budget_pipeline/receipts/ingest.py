@@ -1433,7 +1433,7 @@ def _summary_lines(text: str) -> List[str]:
     label = re.compile(r'^(?:\d+(?:\.\d+)?\s*%\s+CST|sub\s*total|total(?:\s+tax)?|tax|(?:[A-Z]\s+)?(?:gst|pst|rst|hst|qst)(?:\s*/\s*(?:gst|pst|rst|hst|qst))?(?:\s*\([A-Z]{2,3}\))?)\s*[:=-]?$', re.I)
     amount = re.compile(r"^[-(]?\$?\s*\d[\d ,.'’]*[.)-]?\s*[A-Z]{0,2}$", re.I)
     while index < len(lines):
-        line = normalize_line(lines[index])
+        line = normalize_summary_label(normalize_line(lines[index]))
         match_line = normalize_line(_tax_amount_text(line)) if re.search(r'\b(?:gst|pst|rst|hst|qst)\b', line, re.I) else line
         if label.fullmatch(match_line) and index + 1 < len(lines):
             following = normalize_line(lines[index + 1])
@@ -1454,6 +1454,19 @@ def _summary_lines(text: str) -> List[str]:
         result.append(line)
         index += 1
     return result
+
+
+def normalize_summary_label(line: str) -> str:
+    """Normalize constrained OCR glyph errors in financial labels only.
+
+    Require a leading subtotal or a percentage-prefixed tax code; product
+    descriptions and unlabelled amounts are never rewritten.
+    """
+    line = re.sub(r'^sub\s*to[tni1l]\s*a[l1]\b(?=\s*(?:[$\d:=-]|$))',
+                  'SUBTOTAL', line, flags=re.I)
+    return re.sub(r'^(\d+(?:\.\d+)?\s*%\s*)([GP])[s58][t1il)\]](?=\s|$)',
+                  lambda m: m[1] + ('GST' if m[2].upper() == 'G' else 'PST'),
+                  line, flags=re.I)
 
 
 def _fragmented_total_amount(line: str) -> bool:
@@ -1589,7 +1602,7 @@ def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[Scan
     adjustment_target = None
     raw_lines = text.splitlines()
     for index, raw in enumerate(raw_lines):
-        line = normalize_leading_decimal_money(normalize_line(raw))
+        line = normalize_summary_label(normalize_leading_decimal_money(normalize_line(raw)))
         if re.match(r'^(?:sub\s*tota[l1]?|suptotal)\b', line, re.I) or (
                 re.match(r'^(?:total|tax\s+summary)\b', line, re.I)
                 and (items or parse_money(line) is not None)):
@@ -1754,7 +1767,8 @@ def review_reasons_for(receipt: ScannedReceipt) -> List[str]:
         from .item_evidence import corroborated_missing_adjustments
         if not corroborated_missing_adjustments(receipt, len(adjustment_issues)):
             reasons.extend(sorted(set(adjustment_issues)))
-    components = extract_tax_components(receipt.text)
+    from .financial_header import tax_components_for
+    components = tax_components_for(receipt)
     if (len(components) > 1 and receipt.tax is not None
             and abs(round(sum(components.values()) - receipt.tax, 2)) > .01):
         reasons.append('tax_components_mismatch')
@@ -1875,7 +1889,8 @@ def upsert_receipt(conn, receipt: ScannedReceipt, schema: str = "budget") -> int
         "review_reasons": receipt.review_reasons,
         "field_decisions": receipt.field_decisions,
     }
-    components = extract_tax_components(receipt.text)
+    from .financial_header import tax_components_for
+    components = tax_components_for(receipt)
     gst, pst = receipt.tax or 0, 0
     if components and abs(round(sum(components.values()) - (receipt.tax or 0), 2)) <= .01:
         gst = components.get('gst', 0) + components.get('hst', 0)

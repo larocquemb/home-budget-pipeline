@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from . import ingest
 
-POLICY = 'coherent-printed-header-v1'
+POLICY = 'coherent-printed-header-v2'
 
 
 def apply(receipt, observations):
@@ -17,17 +17,34 @@ def apply(receipt, observations):
                 or not p.get('run_uuid') or p.get('page_number') is None):
             continue
         subtotal,tax,total=ingest.extract_totals(text,infer_tax=False)
-        if any(v is None for v in (subtotal,tax,total)):
+        if subtotal is None or total is None:
             continue
-        values=tuple(Decimal(str(v)) for v in (subtotal,tax,total))
-        coherent=abs(values[0]+values[1]-values[2])<=Decimal('.01')
+        values=tuple(Decimal(str(v)) if v is not None else None for v in (subtotal,tax,total))
+        coherent=tax is not None and abs(values[0]+values[1]-values[2])<=Decimal('.01')
         candidate={'value':json.dumps(dict(zip(('subtotal','tax','total'),map(str,values)))),
+                   'tax_components':ingest.extract_tax_components(text),
                    'coherent':coherent,'source':{k:p.get(k) for k in
                     ('run_uuid','pass_id','page_number','engine','variant')}}
         candidates.append(candidate)
         if coherent and p.get('engine'):
             support[(p['run_uuid'],p['page_number'],values)].add(p['engine'])
     supported={values for (_,_,values),engines in support.items() if len(engines)>=2}
+    # A split-column engine can read both printed taxes while a second engine
+    # reads only subtotal and tender. Corroborate those endpoints independently,
+    # then retain the observed tax sum; never invent tax from their difference.
+    endpoints=defaultdict(set)
+    for candidate in candidates:
+        source=candidate['source']
+        values=json.loads(candidate['value'])
+        if source.get('engine'):
+            endpoints[(source['run_uuid'],source['page_number'],
+                       values['subtotal'],values['total'])].add(source['engine'])
+    for candidate in candidates:
+        source=candidate['source']
+        values=json.loads(candidate['value'])
+        if (candidate['coherent'] and len(endpoints[(source['run_uuid'],source['page_number'],
+                values['subtotal'],values['total'])])>=2):
+            supported.add(tuple(Decimal(values[k]) for k in ('subtotal','tax','total')))
     if len(supported)!=1:
         return
     values=next(iter(supported))
@@ -36,3 +53,16 @@ def apply(receipt, observations):
         'policy':POLICY,'status':'selected','value':json.dumps(dict(zip(
             ('subtotal','tax','total'),map(str,values)))),
         'reason':'coherent_printed_header_agrees_across_engines','candidates':candidates}
+
+
+def tax_components_for(receipt):
+    """Keep named printed taxes from the selected original header at persistence."""
+    decision=receipt.field_decisions.get('financial_header',{})
+    components={json.dumps(c['tax_components'],sort_keys=True)
+                for c in decision.get('candidates',[])
+                if decision.get('status')=='selected' and c.get('value')==decision.get('value')
+                and c.get('tax_components')
+                and abs(sum(c['tax_components'].values())-(receipt.tax or 0))<=.01}
+    if len(components)==1:
+        return json.loads(next(iter(components)))
+    return ingest.extract_tax_components(receipt.text)
