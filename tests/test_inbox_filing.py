@@ -28,7 +28,7 @@ def test_copy_refuses_different_destination_and_keeps_original(tmp_path):
 
 @pytest.mark.integration
 @pytest.mark.parametrize('state',['succeeded','review_required','processing','failed'])
-def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,state):
+def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,state,monkeypatch):
     import psycopg
     from psycopg.rows import dict_row
     root=tmp_path/'scanned'; cache=tmp_path/'cache'; (root/'inbox').mkdir(parents=True)
@@ -44,6 +44,17 @@ def test_filing_preserves_purchase_cache_history_and_is_idempotent(tmp_path,stat
             conn.execute("INSERT INTO ingest.receipt_processing_status(source_sha256,status,completed_at) VALUES (%s,%s,NOW())",(sha,state))
             conn.execute("INSERT INTO budget.receipt_evidence(expense_pk,evidence_type,source_sha256,source_reference,raw_text) VALUES (%s,'scanned',%s,%s,'original OCR')",(expense,sha,old))
             before=conn.execute('SELECT id,expense_total,transaction_datetime FROM budget.expenses WHERE id=%s',(expense,)).fetchone()
+        if state == 'succeeded':
+            original_unlink = Path.unlink
+            def fail_after_commit(path, *args, **kwargs):
+                if path == source:
+                    raise OSError('simulated crash after metadata commit')
+                return original_unlink(path, *args, **kwargs)
+            with monkeypatch.context() as patch:
+                patch.setattr(Path, 'unlink', fail_after_commit)
+                with pytest.raises(OSError, match='simulated crash'):
+                    file_completed(conn,root,cache,actor='Test intake')
+            assert source.exists() and (root/new).exists()
         result=file_completed(conn,root,cache,actor='Test intake')
         done=state in ('succeeded','review_required')
         assert result['filed']==int(done)
