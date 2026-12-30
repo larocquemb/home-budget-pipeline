@@ -63,3 +63,18 @@ def test_ocr_summary_label_does_not_become_a_product_or_rewrite_product_names():
     assert [(i.item_name,i.line_total) for i in ingest.extract_items(text)]==[('Soup',4.2)]
     assert ingest.extract_totals(text,infer_tax=False)==(4.2,.21,4.41)
     assert ingest.normalize_summary_label('Subtotal Crackers $4.20')=='Subtotal Crackers $4.20'
+
+
+def test_partial_independent_subtotal_and_tax_corroborate_printed_header():
+    r=SimpleNamespace(subtotal=1.,tax=99.,total=None,field_decisions={})
+    complete='SUBTOTAL 40.00\nGST 2.00\nTOTAL 42.00'
+    partial='SUBTOTAL 40.00\nGST 2.00'
+    apply(r,[observation(complete,'one',1),observation(partial,'two',2)])
+    assert (r.subtotal,r.tax,r.total)==(40.,2.,42.)
+
+
+def test_one_matching_field_cannot_corroborate_a_financial_header():
+    r=SimpleNamespace(subtotal=1.,tax=99.,total=None,field_decisions={})
+    apply(r,[observation('SUBTOTAL 40.00\nGST 2.00\nTOTAL 42.00','one',1),
+             observation('SUBTOTAL 40.00','two',2)])
+    assert r.total is None

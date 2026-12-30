@@ -8,7 +8,7 @@ from ..receipt_ocr_alternatives import align, unique_ordered_matches
 from . import ingest as scan
 from .departments import HEADING
 
-POLICY = 'ordered-item-price-evidence-v2'
+POLICY = 'ordered-item-price-evidence-v3'
 MIN_PRICE_CONFIDENCE = 90
 PRICE_CONFIDENCE_MARGIN = 15
 PRICE_ONLY = re.compile(r'-?\$?\s*\d[\d ,.]*-?\s*[A-Z]{0,2}', re.I)
@@ -35,6 +35,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
     matching preserves repeated products and refuses ambiguous missing prices.
     Original line numbers are retained even when the derived reading is joined.
     """
+    from .column_geometry import align_columns
+    text,spatial_money_lines=align_columns(text,provenance)
     lines = [scan.normalize_line(l) for l in text.splitlines()]
     names = [i for i,l in enumerate(lines) if (product_name(l) or ADJUSTMENT.match(l)) and scan.parse_money(l) is None]
     prices = [i for i,l in enumerate(lines) if PRICE_ONLY.fullmatch(l) and scan.parse_money(l) is not None
@@ -115,7 +117,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
         if found is None:
             continue
         result.append(dict(name=item.item_name,amount=Decimal(str(item.line_total)),
-                           line_number=found+1,money_line_number=money_lines.get(found,found)+1,
+                           line_number=found+1,money_line_number=spatial_money_lines.get(found+1,money_lines.get(found,found)+1),
+                           spatial_price=found+1 in spatial_money_lines,
                            currency='$' in lines[found],text=lines[found],gross=scan.parse_money(lines[found])))
         start=found+1
     weight_detail=re.compile(r'^(\d+(?:\.\d+)?)\s*(kg|lb)\s*@\s*\$?\s*(\d+\.\d{2})\s*/\s*\2\b',re.I)
@@ -159,6 +162,25 @@ def number_signature(name):
     return re.findall(r'\d+',re.sub(r'(?<=\d)[gG]\b','6',name))
 
 
+def unit_price_rows(text):
+    """Expose inline unit prices for corroborating spatially paired totals.
+
+    These readings never supply an extended amount by themselves. They can
+    confirm an equal unit/extended amount observed in another engine's layout.
+    """
+    result=[]
+    for number,line in enumerate(text.splitlines(),1):
+        match=re.search(r'(?P<price>\d+\.\d{2})\s+[A-Z]{1,2}(?=\s|$)',line)
+        if not match:
+            continue
+        name=product_name(line[:match.start()].strip())
+        if name and not re.search(r'\b(?:kg|lb|qty|quantity|@)\b',line[:match.end()],re.I):
+            amount=Decimal(match['price'])
+            result.append(dict(name=name,amount=amount,gross=amount,line_number=number,
+                money_line_number=number,currency='$' in match.group(),text=line,kind='unit_price_check'))
+    return result
+
+
 def contextual_matches(base, readings):
     matches=align([r['name'] for r in base],[r['name'] for r in readings])
     anchors=sorted(matches.items())
@@ -171,11 +193,30 @@ def contextual_matches(base, readings):
             b=re.sub('[^a-z]','',readings[j]['name'].lower())
             if SequenceMatcher(None,a,b).ratio()>=.6:
                 matches[i]=j
+    # Unit checks are never replacement rows. A clipped edge description may
+    # still corroborate a spatial total when the name match is unique in both
+    # directions and no package-size/code digits disagree.
+    def similarity(a,b):
+        if number_signature(a)!=number_signature(b):
+            return 0
+        return SequenceMatcher(None,re.sub('[^a-z]','',a.lower()),
+                               re.sub('[^a-z]','',b.lower())).ratio()
+    for j,reading in enumerate(readings):
+        if reading.get('kind')!='unit_price_check' or j in matches.values():
+            continue
+        scores=sorted(((similarity(row['name'],reading['name']),i) for i,row in enumerate(base)),reverse=True)
+        if not scores or scores[0][0]<.65 or (len(scores)>1 and scores[0][0]-scores[1][0]<.15):
+            continue
+        score,i=scores[0]
+        reverse=sorted((similarity(base[i]['name'],row['name']),k) for k,row in enumerate(readings))
+        if i not in matches and reverse[-1][1]==j and (len(reverse)==1 or score-reverse[-2][0]>=.15):
+            matches[i]=j
     return matches
 
 
 def resolve(pages, observations, *, layout_pages=()):
     sources = defaultdict(list)
+    unit_sources = defaultdict(list)
     for p in observations:
         text = p.get('text') or p.get('extracted_text') or ''
         if (p.get('status') not in (None,'success') or not p.get('page_number')
@@ -186,6 +227,7 @@ def resolve(pages, observations, *, layout_pages=()):
             import json
             provenance=json.loads(provenance)
         sources[p['page_number']].append((p,rows(text,provenance=provenance,include_quantity=True)))
+        unit_sources[p['page_number']].append((p,unit_price_rows(text)))
     if not any(readings for observations in sources.values() for _,readings in observations):
         return scan.extract_items(scan.merge_page_text(pages)), []
     selected, decisions = [], []
@@ -198,12 +240,14 @@ def resolve(pages, observations, *, layout_pages=()):
         # Repeated passes from the same engine never establish support.
         def supported_rows(candidate, engine, run):
             supported=set()
-            for p, reading in sources[page_number]:
+            for p, reading in sources[page_number]+unit_sources[page_number]:
                 if p.get('engine') == engine or p.get('run_uuid') != run:
                     continue
                 for left,right in contextual_matches(candidate,reading).items():
                     if (candidate[left]['amount'] is not None
-                            and candidate[left]['amount'] == reading[right]['amount']):
+                            and candidate[left]['amount'] == reading[right]['amount']
+                            and (reading[right].get('kind')!='unit_price_check'
+                                 or candidate[left].get('spatial_price'))):
                         supported.add(left)
             return supported
         alternatives=[]
@@ -276,10 +320,13 @@ def resolve(pages, observations, *, layout_pages=()):
             if number and number<=len(page_lines) and original.get('text')==page_lines[number-1]:
                 row['confidence']=original.get('confidence')
         candidates=defaultdict(list)
-        for p,readings in sources[page_number]:
+        for p,readings in sources[page_number]+(unit_sources[page_number] if base_observation else []):
             matches=contextual_matches(base,readings)
             for bi,ri in matches.items():
                 a,b=base[bi],readings[ri]
+                if b.get('kind')=='unit_price_check' and (
+                        not a.get('spatial_price') or a['amount']!=b['amount']):
+                    continue
                 # Different product sizes/codes are not interchangeable prices.
                 if number_signature(a['name']) != number_signature(b['name']):
                     # A digit introduced into a damaged produce description

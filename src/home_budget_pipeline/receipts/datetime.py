@@ -76,6 +76,7 @@ def allows_filename_date(text: str) -> bool:
 
 def _purpose_segments(text):
     pending = None
+    promotion = False
     ranks = {'transaction': 0, 'completion': 1, 'payment': 2, 'metadata': -1}
     # Browser print headers pair a leading timestamp with a URL/page footer.
     # This is document creation metadata, even when the word "printed" is absent.
@@ -89,6 +90,17 @@ def _purpose_segments(text):
         if not line.strip():
             continue
         labels = list(DATE_PURPOSE_RE.finditer(line))
+        # Contest terms span several OCR rows; a damaged "ends" on a later
+        # row must not turn the closing date into an unlabeled purchase date.
+        if re.search(r'\b(?:contest|sweepstakes)\b', line, re.I) and re.search(
+                r'\b(?:rules?|website|prizes?|enter|entry|ends?|closes?)\b', line, re.I):
+            promotion = True
+        if promotion:
+            if any(label.lastgroup in {'transaction', 'completion', 'payment'} for label in labels):
+                promotion = False
+            else:
+                pending = None
+                continue
         if not labels:
             yield pending if pending is not None else 3, line_number, line
             pending = None
