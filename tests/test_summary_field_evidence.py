@@ -247,7 +247,7 @@ def test_independent_printed_weekday_resolves_calendar_incompatible_ocr_dates():
     assert len({c["value"][:10] for c in decision["candidates"]})==3
 
 
-@pytest.mark.parametrize("case",["one_engine","weekday_conflict","two_valid_dates","different_pages"])
+@pytest.mark.parametrize("case",["one_engine","weekday_conflict","two_valid_dates","different_pages","unrelated_page_date"])
 def test_weekday_does_not_guess_without_unique_independent_support(case):
     first={**observation("DATE 01/01/2024 MON TIME 09:42",1),"engine":"tesseract"}
     second={**observation("DATE 01/01/2024 MON TIME 09:42",2),"engine":"paddle"}
@@ -255,6 +255,7 @@ def test_weekday_does_not_guess_without_unique_independent_support(case):
     if case=="one_engine": second["engine"]="tesseract"
     if case=="different_pages": second["page_number"]=2
     if case=="weekday_conflict": second={**observation("DATE 01/01/2024 TUE TIME 09:42",2),"engine":"paddle"}
+    if case=="unrelated_page_date": other["page_number"]=2
     if case=="two_valid_dates": other=observation("DATE 01/08/2024 MON TIME 09:42",3)
     decision=summary_evidence.resolve("",[first,second,other])["transaction_datetime"]
     assert decision["value"] is None and decision["status"]=="conflict"

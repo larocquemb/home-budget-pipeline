@@ -11,6 +11,9 @@ POLICY = 'cross-pass-summary-evidence-v7'
 def _corroborated_weekday_date(eligible):
     """A shared printed weekday is a calendar constraint, not an OCR vote."""
     from datetime import datetime
+    pages = {(c['source'].get('run_uuid'),c['source'].get('page_number')) for c in eligible}
+    if len(pages) != 1 or any(None in page for page in pages):
+        return None
     observed = {c['printed_weekday'] for c in eligible if c.get('printed_weekday') is not None}
     if len(observed) != 1:
         return None
