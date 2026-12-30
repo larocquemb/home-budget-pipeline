@@ -4,6 +4,21 @@ from home_budget_pipeline.receipts.payment import extract_payment_provenance
 
 
 class ReceiptPaymentTests(unittest.TestCase):
+    def test_bracketed_electronic_payment_card_tail(self):
+        for brand in ('Visa', 'Mastercard', 'Master Card', 'Amex', 'American Express'):
+            with self.subTest(brand=brand):
+                p = extract_payment_provenance(f'Payment details\nPaid\n[{brand} 4321]')
+                self.assertEqual(p.card_last4, '4321')
+
+    def test_bracketed_tail_requires_exact_brand_and_four_digits(self):
+        for text in ('Visa 4321', '[Visa 432]', '[Visa 43210]', '[Visa 1234567890124321]',
+                     '[Visa 43ZI]', 'Rewards [Visa 4321]', '[Member 4321]', '[Visa 43.21]'):
+            with self.subTest(text=text):
+                self.assertIsNone(extract_payment_provenance(text).card_last4)
+
+    def test_conflicting_bracketed_tails_remain_unknown(self):
+        self.assertIsNone(extract_payment_provenance('[Visa 4321]\n[Visa 9876]').card_last4)
+
     def test_extracts_visa_last4(self):
         p = extract_payment_provenance("Visa *9809 42.54-")
         self.assertEqual(p.payment_method, "Visa")

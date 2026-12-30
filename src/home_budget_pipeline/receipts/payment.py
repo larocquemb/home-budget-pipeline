@@ -43,6 +43,9 @@ PAYMENT_EVIDENCE_RE = re.compile(
 )
 
 CASH_TENDER_RE = re.compile(r"^\s*(?:cash\s+(?:tender|payment)|tender\s+cash)\b", re.I)
+BRACKETED_CARD_RE = re.compile(
+    r"\s*\[(?:visa|master\s*card|amex|american\s+express)\s+(\d{4})\]\s*", re.I,
+)
 
 
 def normalize_payment_method(text: str) -> Optional[str]:
@@ -59,6 +62,12 @@ def card_last4_evidence(text: str) -> list[dict]:
     lines = text.splitlines()
     readings = []
     for index, line in enumerate(lines):
+        # Electronic receipts can print only the brand and last four inside
+        # brackets. Require the entire token, never truncate an unmasked PAN
+        # or interpret a bare brand followed by a price/year as card evidence.
+        bracketed = BRACKETED_CARD_RE.fullmatch(line)
+        if bracketed:
+            readings.append({'value': bracketed[1], 'line_numbers': [index + 1]})
         for pattern in MASKED_LAST4_PATTERNS:
             match = pattern.search(line)
             if match:
