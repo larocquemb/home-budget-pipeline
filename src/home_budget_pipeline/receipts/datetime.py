@@ -127,7 +127,7 @@ def _date_candidates(text, *, labeled=False):
         # dates with both fields <=12 are genuinely ambiguous: retain both
         # readings rather than silently choosing a month. Existing slash-MDY
         # inputs keep their convention unless that ordering is impossible.
-        if value is None or first == second == '-':
+        if (value is None and len(m.group(3)) == 4) or first == second == '-':
             day_first = _iso(year + 2000 if year < 100 else year, int(m.group(2)), int(m.group(1)),
                 _hour_12_to_24(int(m.group(4) or 0), m.group(7)), int(m.group(5) or 0), int(m.group(6) or 0), m.group(4) is not None)
             if day_first and day_first not in values:
