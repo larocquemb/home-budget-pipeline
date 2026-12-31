@@ -157,3 +157,33 @@ def test_cache_completion_waits_for_collector_persistence():
     assert result['batch_state'] == 'saving results'
     result['batch_persisted'] = 151
     assert reconcile_queue_snapshot(result, now)['batch_state'] == 'complete'
+
+
+def test_batch_elapsed_includes_queue_and_collector_time_then_freezes():
+    from home_budget_pipeline.receipt_progress import add_batch_elapsed
+    start = datetime(2026, 10, 31, tzinfo=timezone.utc)
+    state = {'batch_started_at': start.isoformat(), 'batch_last_observed_at': (start+timedelta(seconds=30)).isoformat(),
+             'total': 2, 'completed': 2, 'batch_persisted': 1, 'failed': 0}
+    assert add_batch_elapsed(state, start+timedelta(seconds=60))['batch_elapsed_seconds'] == 60
+    assert state['batch_elapsed_final'] == 0
+    state.update(batch_persisted=2, batch_last_observed_at=(start+timedelta(seconds=80)).isoformat())
+    assert add_batch_elapsed(state, start+timedelta(days=2))['batch_elapsed_seconds'] == 80
+    assert state['batch_elapsed_final'] == 1
+
+
+def test_batch_elapsed_missing_invalid_and_future_timestamps_are_unavailable():
+    from home_budget_pipeline.receipt_progress import add_batch_elapsed
+    now = datetime(2026, 10, 31, tzinfo=timezone.utc)
+    for stamp in (None, 'invalid', now.replace(tzinfo=None).isoformat(), (now+timedelta(seconds=1)).isoformat()):
+        result = add_batch_elapsed({'batch_started_at': stamp, 'batch_elapsed_seconds': 999}, now)
+        assert 'batch_elapsed_seconds' not in result
+
+
+def test_batch_with_terminal_failures_stops_elapsed_time():
+    from home_budget_pipeline.receipt_progress import add_batch_elapsed
+    now = datetime(2026, 10, 31, tzinfo=timezone.utc)
+    result = add_batch_elapsed({'batch_started_at': (now-timedelta(seconds=40)).isoformat(),
+        'batch_last_observed_at': (now-timedelta(seconds=5)).isoformat(), 'total': 2,
+        'completed': 1, 'failed': 1, 'batch_persisted': 1}, now)
+    assert result['batch_elapsed_seconds'] == 35
+    assert result['batch_elapsed_final'] == 1
