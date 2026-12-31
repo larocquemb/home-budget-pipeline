@@ -324,7 +324,7 @@ def test_unknown_tax_breakdown_persists_without_inventing_components(source, mon
     receipt.review_reasons = ['missing_tax_breakdown']
     monkeypatch.setattr(backlog, 'parse_scans_parallel', lambda *a, **kw: [receipt])
     with psycopg.connect(os.environ['TEST_DATABASE_URL']) as conn:
-        assert backlog.process_candidate(conn, backlog.ReceiptCandidate(source, receipt.source_sha256), source.parent, source.parent/'cache') == 'succeeded'
+        assert backlog.process_candidate(conn, backlog.ReceiptCandidate(source, receipt.source_sha256), source.parent, source.parent/'cache') == 'review_required'
         row = conn.execute('SELECT receipt_gst, receipt_pst, receipt_total_charged, raw_payload FROM budget.expenses WHERE source_sha256=%s', (receipt.source_sha256,)).fetchone()
         assert row[:2] == (None, None)
         assert float(row[2]) == 33.6
