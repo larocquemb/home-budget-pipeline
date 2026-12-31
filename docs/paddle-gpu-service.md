@@ -11,13 +11,23 @@ latency and available memory.
 
 ## Shared results versus Ledger caches
 
-The service owns a persistent `paddle-gpu-service-results` volume. Results are keyed
+The service writes shared results to PVE-backed storage, mounted into Podman at
+`/ocr-results`. The Arsene host path is
+`/mnt/brownrook/home-budget/receipts/derived/paddle-gpu-results`; the same directory
+is visible through the existing Kubernetes PVC at
+`/data/receipts/derived/paddle-gpu-results`, and on the PVE SMB share at
+`//pve/files/brownrook/home-budget/receipts/derived/paddle-gpu-results`.
+The GPU model weights remain in Arsene's local `paddle-gpu-service-models` volume.
+Results are keyed
 by the request image bytes, actual model file hashes, package versions, fixed OCR
 settings and implementation hash. Both environments reuse a matching result.
 Model/configuration/code changes produce a different cache key. Clients cannot
 overwrite cached results, and failed inference is never cached. Corrupt entries
 are retained with a `.corrupt` suffix before recomputation. Images are not retained;
 the cached OCR text is private receipt data and belongs in the private backup policy.
+Only the GPU service writes this directory. Read-only inspection and backup can
+use PVE or the existing PVC; dev and production clients continue using HTTP.
+Central storage does not itself confirm that a backup job includes the cache.
 
 Ledger's existing dev and production OCR caches remain separate. Those caches
 include the complete rendering/Tesseract/Paddle/selection pipeline and extraction
@@ -58,10 +68,24 @@ make ocr-gpu-logs
 ```
 
 The service binds only Arsene's private LAN address, `192.168.2.201:11436`.
-NVIDIA CDI mounts the driver and GPU. Both model and result volumes persist across
-container replacement. Startup requires CUDA, verifies a GPU tensor, recognizes
+NVIDIA CDI mounts the driver and GPU. The local model volume and PVE result
+directory persist across container replacement. `up` verifies that the cache
+parent is on a mounted CIFS/NFS filesystem and refuses a local fallback if it is
+missing. Arsene's existing `/mnt/brownrook` SMB mount is managed by its persistent
+systemd mount/automount configuration. An alternate already-mounted network
+directory can be selected with `PADDLE_RESULT_CACHE_DIR=/absolute/path` in the
+operator's environment. No new SMB credentials are added to the container.
+Startup requires CUDA, verifies a GPU tensor, recognizes
 synthetic text and hashes the downloaded model files before becoming ready.
 This build installs the prebuilt GPU wheel; it does not compile Paddle.
+
+For an existing local result volume, stop the service before copying its cache
+entries into the PVE directory. Retain the previous container and named volume
+for rollback, recreate the service using `make ocr-gpu-up`, and verify atomic
+replace/read-back plus a synthetic miss followed by a cache hit. Model hashes,
+package versions and implementation fingerprint should remain unchanged. Remove
+synthetic probe results before a cold receipt benchmark. Moving the storage
+does not require rebuilding the GPU image or changing Ledger databases.
 
 On the Mac, after startup completes:
 
