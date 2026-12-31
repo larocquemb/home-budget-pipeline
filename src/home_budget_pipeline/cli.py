@@ -188,6 +188,7 @@ def build_parser(prog: str = "ledger") -> argparse.ArgumentParser:
         "reprocess-cache", help="Bulk re-extract existing OCR caches; preview unless --apply is supplied.",
     )
     bulk_cache.add_argument("--source-prefix", default="", help="Optional logical source folder, e.g. electronic/ or 2026-10-25/.")
+    bulk_cache.add_argument("--source-reference", dest="source_references", action="append", help="Limit refresh to explicitly selected active source references; repeat for a batch.")
     bulk_cache.add_argument("--receipt-root", default=_receipt_root_default())
     bulk_cache.add_argument("--ocr-cache", default=_ocr_cache_default())
     bulk_cache.add_argument("--rabbitmq-url", default=os.getenv("RABBITMQ_URL", ""))

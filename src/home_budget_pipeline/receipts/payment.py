@@ -91,10 +91,13 @@ def card_last4_evidence(text: str) -> list[dict]:
         # A standalone mask is card evidence only directly after a printed
         # payment/card entry-mode label, never after a loyalty/member label.
         mask = re.fullmatch(r'\s*[*xX#-][*xX#\s-]{3,}(\d{4})\s*', line)
-        if mask and index and re.fullmatch(
-                r'\s*(?:chip|contactless|tap|card|account|visa|master\s*card|amex|debit)\s*[:#]?\s*',
-                lines[index-1], re.I):
-            readings.append({'value': mask[1], 'line_numbers': [index, index + 1]})
+        if mask:
+            for prior in range(index-1,max(-1,index-3),-1):
+                if prior==index-2 and not re.fullmatch(r'\s*\$?\d+[.,]\d{2}\s*',lines[index-1]):
+                    continue
+                if re.fullmatch(r'\s*(?:chip|contactless|tap|card|account|visa|master\s*card|amex|(?:debit|credit)(?:\s+card)?)\s*[:#]?\s*(?:\$?\d+[.,]\d{2})?\s*',lines[prior],re.I):
+                    readings.append({'value':mask[1],'line_numbers':list(range(prior+1,index+2))})
+                    break
     return readings
 
 

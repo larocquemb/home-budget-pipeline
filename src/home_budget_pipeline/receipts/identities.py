@@ -40,6 +40,15 @@ def identity_plan(rows, fields=None):
                'card_last4': payment.card_last4 or old['card_last4']}
         contact = extract_store_contact(text, observations=row.get('ocr_observations', []))
         new.update({key: value or old[key] for key, value in contact.items()})
+        if row.get('ocr_observations'):
+            from .summary_evidence import resolve
+            card=resolve(text,row['ocr_observations']).get('card_last4') or {}
+            if card.get('status')=='selected' and card.get('value'):
+                new['card_last4']=card['value']
+        review=(row.get('raw_payload') or {}).get('merchant_review') or {}
+        if (review.get('source_sha256')==row['source_sha256']
+                or row['source_sha256'] in (review.get('source_sha256s') or [])):
+            new['merchant']=old['merchant']
         for correction in row.get('feedback_fields') or []:
             for key in new.keys() & correction.keys():
                 new[key] = old[key]
@@ -108,7 +117,7 @@ def run(args):
             passes = conn.execute('''
                 SELECT p.*,r.evidence_id FROM budget.receipt_ocr_passes p
                   JOIN budget.receipt_ocr_runs r USING(run_uuid)
-                 WHERE r.evidence_id=%s AND r.source_sha256=%s AND p.page_number=1
+                 WHERE r.evidence_id=%s AND r.source_sha256=%s
                    AND p.status='success' AND p.variant<>'geometry'
                    AND r.run_uuid=(SELECT latest.run_uuid FROM budget.receipt_ocr_runs latest
                        WHERE latest.evidence_id=%s ORDER BY latest.processed_at DESC,latest.run_uuid DESC LIMIT 1)
@@ -118,7 +127,7 @@ def run(args):
                 cache_root=getattr(args,'ocr_cache',None), uri_prefix=getattr(args,'artifact_uri_prefix',None)))
             row['ocr_observations'] = [
                 {'text':p['extracted_text'],'page_number':p['page_number'],'status':p['status'],
-                 'run_uuid':str(p['run_uuid']),'pass_id':p['pass_id']}
+                 'run_uuid':str(p['run_uuid']),'pass_id':p['pass_id'],'engine':p.get('engine')}
                 for p in passes if p.get('extracted_text')
             ]
         plan = identity_plan(rows, fields=fields)

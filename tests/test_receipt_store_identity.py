@@ -118,3 +118,15 @@ def test_identity_plan_uses_retained_passes_and_versions_its_evidence():
     assert identity_plan([altered])['version']!=plan['version']
     before['feedback_fields']=[{'merchant':'Image verified'}]
     assert all(c['after']['merchant']=='EXAMPLE CENTRE' for c in identity_plan([before])['changes'])
+
+
+def test_identity_refresh_keeps_source_bound_merchant_review_and_uses_masked_pass_card():
+    row={'id':1,'source_sha256':'a'*64,'source_reference':'example.pdf',
+         'merchant':'Reviewed Shop','receipt_id':None,'payment_method':'Debit','card_last4':None,
+         'raw_text':'EXAMPLE SHOP\nDebit Card 10.00\nGARBLED MASK',
+         'raw_payload':{'merchant_review':{'mode':'manual','source_sha256':'a'*64,'merchant':'Reviewed Shop'}},
+         'ocr_observations':[{'run_uuid':'run','page_number':2,'pass_id':1,'engine':'paddle','status':'success',
+                              'text':'Debit Card\n10.00\n********4321'}]}
+    change,=identity_plan([row],fields=['merchant','card_last4'])['changes']
+    assert change['after']['merchant']=='Reviewed Shop'
+    assert change['after']['card_last4']=='4321'

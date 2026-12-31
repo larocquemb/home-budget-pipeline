@@ -112,3 +112,26 @@ def test_explicit_local_cache_mount_preserves_artifact_verification(tmp_path,mon
     with pytest.raises(shared.CacheEvidenceError,match='cache_hash_mismatch'):
         shared.verified_pass_text({**artifact,'sha256':'0'*64},document,[metric],
             cache_root=tmp_path,uri_prefix='pvc://receipt-ocr')
+
+
+@pytest.mark.parametrize('audited',[True,False])
+def test_cache_move_requires_hash_bound_native_relocation_history(tmp_path,monkeypatch,audited):
+    artifact,document,metric,_=cache(tmp_path,monkeypatch)
+    original=document['source_reference'];document['source_reference']='dated/receipt.pdf'
+    target=tmp_path/'dated/receipt.pdf.json';target.parent.mkdir()
+    (tmp_path/'cache.json').rename(target)
+    class Connection:
+        def execute(self,sql,params):
+            self.events='lineage.receipt_events' in sql
+            return self
+        def fetchall(self):
+            if not self.events:return [artifact]
+            return [{'source_reference':original,'payload':{'event':'receipt_source_relocated',
+                'source_sha256':document['source_sha256'],'after_reference':document['source_reference']}}] if audited else []
+    errors=shared.recover_pass_text(Connection(),[document],[metric])
+    if audited:
+        assert errors==[] and metric['extracted_text']=='Oep Pic Med'
+        assert metric['text_artifact']['uri']==artifact['uri']
+        assert metric['text_artifact']['resolved_uri'].endswith('/dated/receipt.pdf.json')
+    else:
+        assert errors and metric['extracted_text'] is None

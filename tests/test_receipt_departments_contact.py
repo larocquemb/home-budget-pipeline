@@ -185,3 +185,17 @@ def test_independent_engines_can_corroborate_labelled_business_number():
     observations=[{'page_number':1,'status':'success','run_uuid':'same-run','engine':engine,'text':'GST#123456789'} for engine in ['tesseract','other']]
     evidence=registration_evidence('GST#987654321',observations)
     assert evidence['value']=='123456789' and evidence['reason']=='independent_engines_agree'
+
+
+def test_numbered_unit_header_and_spaced_apostrophe_are_printed_address():
+    from home_budget_pipeline.receipts.ingest import extract_store_address
+    text="Example Shop\n204-555-0123\n# 18-900 O ' CONNOR RD\nWINNIPEG MB R1A 1A1\nTOTAL 5.00"
+    assert extract_store_address(text)=="# 18-900 O'CONNOR RD"
+    assert extract_store_address('Example Shop\nTOTAL 5.00\n# 18-900 O CONNOR RD') is None
+
+
+def test_plain_gst_label_and_arbitrary_printed_bn_spacing_are_supported():
+    from home_budget_pipeline.receipts.store_contact import registration_evidence
+    assert registration_evidence('GST 123456789')['value']=='123456789'
+    assert registration_evidence('GST NO. 12345 6789 RT0001CA #00000')['value']=='123456789RT0001'
+    assert registration_evidence('GST 1234567890')['value'] is None

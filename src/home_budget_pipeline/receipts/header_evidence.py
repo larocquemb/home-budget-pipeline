@@ -53,10 +53,42 @@ def resolve(observations):
             if independent:
                 supported[(_line_key(logo['value']),key)].append((logo,branch,independent))
     if len(supported)!=1:
-        return {}
+        return independent_location_header(observations)
     logo,branch,independent=next(iter(supported.values()))[0]
     candidates=[{k:r[k] for k in ('value','source')} for r in [logo,branch,*independent]]
     return {field:{'policy':'repeated-brand-and-branch-v1','status':'selected','value':value,
                    'reason':'printed_logo_and_address_anchored_branch_with_independent_engine',
                    'candidates':candidates}
             for field,value in [('merchant',logo['value']),('store',branch['value'])]}
+
+
+def independent_location_header(observations):
+    """Corroborate a separate logo immediately above a directional branch."""
+    from .ingest import _store_header_lines, _store_street_line
+    groups=defaultdict(list)
+    for p in observations or ():
+        if (p.get('page_number')!=1 or p.get('status') not in (None,'success')
+                or not p.get('run_uuid') or not p.get('engine')):
+            continue
+        header=_store_header_lines(p.get('text') or p.get('extracted_text') or '')
+        for index in range(2,len(header)):
+            if not _store_street_line(header[index]):
+                continue
+            brand=header[index-2].strip(' .:;|_\"\'')
+            branch=header[index-1].strip(' .:;|_\"\'')
+            words=re.findall(r'[A-Za-z]+',branch)
+            if (not 2<=len(words)<=8 or words[-1].casefold() not in
+                    {'north','south','east','west','northeast','northwest','southeast','southwest','central','centre','center'}
+                    or not re.fullmatch(r"[A-Za-z]+(?:[ &'’-]+[A-Za-z]+){0,3}",brand)
+                    or len(re.sub('[^A-Za-z]','',brand))<4):
+                continue
+            key=(str(p['run_uuid']),re.sub('[^a-z]','',brand.lower()),re.sub('[^a-z]','',branch.lower()))
+            groups[key].append({'brand':brand,'branch':branch,'source':{k:p.get(k) for k in ('run_uuid','pass_id','page_number','engine')}})
+    matches=[rows for rows in groups.values() if len({r['source']['engine'] for r in rows})>=2]
+    if len(matches)!=1:
+        return {}
+    rows=matches[0];chosen=next((r for r in rows if '-' in r['branch']),rows[0])
+    return {field:{'policy':'independent-logo-and-location-v1','status':'selected','value':chosen[key],
+        'reason':'independent_engines_agree_on_logo_and_address_anchored_location',
+        'candidates':[{'value':r[key],'source':r['source']} for r in rows]}
+        for field,key in [('merchant','brand'),('store','branch')]}

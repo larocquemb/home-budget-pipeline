@@ -140,7 +140,9 @@ def _purpose_segments(text):
                 r'\b(?:rules?|website|prizes?|enter|entry|ends?|closes?)\b', line, re.I):
             promotion = True
         if promotion:
-            if any(label.lastgroup in {'transaction', 'completion', 'payment'} for label in labels):
+            pos_labels=set(re.findall(r'\b(ST|OP|TE|TR)\s*#\s*\d+',line,re.I))
+            if (any(label.lastgroup in {'transaction', 'completion', 'payment'} for label in labels)
+                    or len({value.upper() for value in pos_labels})>=3):
                 promotion = False
             else:
                 pending = None
@@ -338,6 +340,20 @@ def _checkout_table_rows(lines):
             if len(dates) == 1:
                 result[dates[0][0]] = clocks if len(clocks) == 1 else []
             break
+    # A closing register block can print its date/clock below TERMINAL ID and
+    # above merchant tax registration. A later standalone timestamp has no
+    # such role. Keep the two printed roles distinct rather than using order.
+    registration=re.compile(r'\b(?:GST|HST)(?:\s*/\s*(?:GST|HST))?\s*#?\s*(?:\d[ .-]*){9}RT\s*\d{4}',re.I)
+    for index in range(1,len(lines)):
+        if not re.match(r'^\s*TERMINAL\s+[I1lT]D\b',lines[index-1],re.I):
+            continue
+        row=lines[index].strip()
+        if not any(pattern.fullmatch(row) for pattern in (YMD_RE,MDY_RE,YMD2_RE)):
+            continue
+        if not any(registration.search(line) for line in lines[index+1:index+4]):
+            continue
+        following=clock.fullmatch(lines[index+1].strip()) if index+1<len(lines) else None
+        result[index]=[(index+1,following)] if following else []
     return result
 
 
