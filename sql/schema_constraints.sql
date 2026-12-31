@@ -9,6 +9,11 @@
 
 BEGIN;
 
+-- A printed total may omit its tax breakdown. Preserve unknown components as
+-- NULL on both new and upgraded databases; do not invent zero taxes.
+ALTER TABLE budget.expenses ALTER COLUMN receipt_gst DROP NOT NULL;
+ALTER TABLE budget.expenses ALTER COLUMN receipt_pst DROP NOT NULL;
+
 DROP INDEX IF EXISTS budget.uq_expense_items_natural;
 DROP INDEX IF EXISTS budget.idx_expense_items_name_norm;
 

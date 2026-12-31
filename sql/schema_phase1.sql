@@ -169,8 +169,8 @@ CREATE TABLE budget.expenses (
     receipt_service_fee NUMERIC(12, 2),
     receipt_recycling_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
     receipt_service_fee_tax NUMERIC(12, 2) NOT NULL DEFAULT 0,
-    receipt_gst NUMERIC(12, 2) NOT NULL DEFAULT 0,
-    receipt_pst NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    receipt_gst NUMERIC(12, 2) DEFAULT 0,
+    receipt_pst NUMERIC(12, 2) DEFAULT 0,
     receipt_total_charged NUMERIC(12, 2),
     expense_total NUMERIC(12, 2),
     total_recon_diff NUMERIC(12, 2) GENERATED ALWAYS AS (
