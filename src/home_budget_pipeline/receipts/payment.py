@@ -12,6 +12,24 @@ from dataclasses import dataclass, asdict
 from typing import Optional
 
 
+def item_section_text(text: str) -> str:
+    """Keep purchase rows before an explicitly labelled card transaction block.
+
+    OCR crops may omit a merchant header. This boundary therefore applies to
+    each independent reading, including readings containing only payment data.
+    The original text remains available for payment/tax/date extraction.
+    """
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        record = re.fullmatch(r'[-_\s]*transaction\s+record[-_\s]*',line,re.I)
+        purchase = re.fullmatch(r'\s*type\s*[:;]\s*purchase(?:\s+amount)?\s*',line,re.I)
+        account = any(re.match(r'\s*acct\s*[:;]\s*(?:visa|master\s*card|amex|interac|debit|gift\s*card|cash)\b',
+                               following,re.I) for following in lines[i+1:i+4])
+        if record or (purchase and account):
+            return '\n'.join(lines[:i])
+    return text
+
+
 @dataclass(frozen=True)
 class PaymentProvenance:
     payment_method: Optional[str] = None

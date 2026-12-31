@@ -35,6 +35,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
     matching preserves repeated products and refuses ambiguous missing prices.
     Original line numbers are retained even when the derived reading is joined.
     """
+    from .payment import item_section_text
+    text = item_section_text(text)
     from .column_geometry import align_columns
     from .quantity_blocks import normalize as normalize_quantities
     text,quantity_details=normalize_quantities(text)
@@ -179,6 +181,8 @@ def unit_price_rows(text):
     These readings never supply an extended amount by themselves. They can
     confirm an equal unit/extended amount observed in another engine's layout.
     """
+    from .payment import item_section_text
+    text = item_section_text(text)
     result=[]
     for number,line in enumerate(text.splitlines(),1):
         match=re.search(r'(?P<price>\d+\.\d{2})\s+[A-Z]{1,2}(?=\s|$)',line)

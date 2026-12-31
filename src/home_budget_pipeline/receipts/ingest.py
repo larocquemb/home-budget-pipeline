@@ -1705,6 +1705,8 @@ def item_metadata_line(line: str) -> bool:
 
 
 def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[ScannedItem]:
+    from .payment import item_section_text
+    text = item_section_text(text)
     from .merchant_profiles import normalize as normalize_profile
     _, profile = normalize_profile(text)
     from .quantity_blocks import normalize as normalize_quantities

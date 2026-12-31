@@ -109,3 +109,25 @@ def test_profile_preserves_original_reading_and_existing_review_decisions():
     assert receipt.field_decisions['transaction_datetime']['status']=='conflict'
     assert receipt.extraction_status=='review'
     assert receipt.field_decisions['layout_profile']['rewrites'][0]['rule']=='printed-shop-extension'
+
+
+@pytest.mark.parametrize('boundary', [
+    '-TRANSACTION RECORD-', '___TRANSACTION RECORD___',
+    'TYPE: Purchase\nACCT: GIFTCARD $10.00',
+    'TYPE: Purchase Amount\nACCT: VISA $10.00',
+])
+def test_headerless_payment_sections_cannot_become_independent_item_evidence(boundary):
+    from home_budget_pipeline.receipts.item_evidence import rows,unit_price_rows
+    text='EXAMPLE SOAP 4.00 G\n'+boundary+'\ngiftcard 10.00\nEXAMPLE SOAP 4.00 G'
+    assert [(i.item_name,i.line_total) for i in extract_items(text)]==[('EXAMPLE SOAP',4.00)]
+    assert [(r['name'],r['amount']) for r in rows(text)]==[('EXAMPLE SOAP',Decimal('4.00'))]
+    assert len(unit_price_rows(text))==1
+    assert extract_items(boundary+'\ngiftcard 10.00')==[]
+
+
+def test_gift_card_product_and_transaction_record_book_are_not_payment_headers():
+    text='EXAMPLE GIFT CARD 10.00\nTRANSACTION RECORD BOOK 4.00\nSUBTOTAL 14.00'
+    assert [i.line_total for i in extract_items(text)]==[10.00,4.00]
+    from home_budget_pipeline.receipts.payment import item_section_text
+    customer_header='TYPE: Purchase\nACCT: Example Customer\nEXAMPLE SOAP 4.00'
+    assert item_section_text(customer_header)==customer_header
