@@ -208,6 +208,43 @@ To re-extract all existing caches in one command:
 ledger --env-file .env.dev receipts reprocess-cache --apply
 ```
 
+### Merchant layout profiles
+
+The extractor uses versioned retail layout profiles alongside the general
+parser. A supported brand in the **header** and a supported item-table signature
+must both be present. Merchant names supplied by a filename, a manual correction,
+or footer advertising do not activate a profile. Ambiguous brands and unknown
+formats retain the general parser. A profile match identifies a layout; it does
+not approve a receipt or prove that its fields are correct.
+
+| Profile | Initial supported layout |
+| --- | --- |
+| Walmart | Printed numeric stock columns beside product names and prices, including wrapped rows; uses the existing stock-column parser. |
+| Sobeys | Named grocery departments and priced product rows; uses the existing quantity, savings and department parsers. |
+| Canadian Tire | Segmented stock number, product name and literal price on consecutive rows; preserves the code separately in the derived item identity. |
+| Costco | Warehouse item numbers and explicit negative coupon references to an earlier printed item number. Repeated purchases and repeated discounts remain separate rows. |
+| Shoppers Drug Mart | Named checkout rows, including equal unit/line-price columns. Equal repeated price columns are removed from the derived description; unequal values are left unresolved by this rule. |
+
+Profiles are defined in `receipts/merchant_profiles.py`. Change their version when
+their interpretation changes and add generalized synthetic regressions. No profile
+contains expected totals, tax rates, card digits, dates, receipt identifiers,
+store addresses or individual product exceptions. Header, date/time, payment and
+tax extraction continue using the existing evidence-selection rules.
+
+`field_decisions.layout_profile` records the profile/version/layout, header and
+signature line numbers, source ranges for literal rewrites and unresolved coupon
+references. Original OCR and page text remain unchanged. Profile rewrites retain
+line positions for independent OCR corroboration. Item/subtotal/tax reconciliation,
+conflict flags and audited manual-field protection still apply; missing values
+are never manufactured to balance a receipt. Coupon references without an earlier
+matching stock number and a printed negative amount remain flagged for review.
+
+Existing receipts need an audited cached refresh to use a changed profile. Preview
+first and use repeatable `--source-reference` arguments to target active sources;
+retain before/after records and source/cache hashes. A successful publication is
+not proof of collector persistence: verify each request's saved result. Profile
+recognition alone does not run product enrichment or train a model.
+
 Omit `--apply` to preview. Add `--source-prefix electronic/` or a dated source
 folder to limit the selection. Both configured scanned and electronic inputs
 are included by default. Deleted sources and missing caches are skipped;

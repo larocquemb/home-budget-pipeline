@@ -77,6 +77,12 @@ def test_field_decisions_survive_worker_collector_round_trip(tmp_path):
     receipt = result_receipt(source)
     receipt.field_decisions = {'card_last4': {'policy': 'test-policy', 'value': '1234',
         'status': 'selected', 'candidates': [{'value': '1234', 'source': {'pass_id': 7}}]}}
+    receipt.field_decisions['layout_profile'] = {
+        'policy': 'merchant-layout-profiles-v1', 'status': 'selected',
+        'value': 'costco/v1/warehouse-stock',
+        'candidates': [{'profile': 'costco', 'version': 1, 'header_lines': [1]}],
+        'rewrites': [{'start_line': 4, 'end_line': 5, 'rule': 'referenced-stock-discount'}],
+    }
     event = ocr_results.result_messages_for_receipt(receipt)[0]
     restored = ocr_results.receipt_from_message(event)
     assert restored.field_decisions == receipt.field_decisions

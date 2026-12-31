@@ -367,6 +367,8 @@ def apply(receipt, observations):
             span.set_attribute('extraction.' + name + '.status', decision['status'])
             span.set_attribute('extraction.' + name + '.candidate_count', len(decision['candidates']))
     receipt.field_decisions = decisions
+    from .merchant_profiles import record as record_profile
+    record_profile(receipt)
     if 'transaction_datetime' in decisions:
         value = decisions['transaction_datetime']['value']
         receipt.transaction_datetime = value
