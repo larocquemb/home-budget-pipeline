@@ -101,5 +101,5 @@ def test_missing_items_unknown_tax_and_zero_net_weights_stay_unresolved(db,price
 @pytest.mark.parametrize('marker',['receipt_deleted','duplicate_merge'])
 def test_inactive_purchases_never_contribute_budget_allocations(db,marker):
     pk,_,_=purchase(db,[10],subtotal=10,gst=1,pst=0,total=11)
-    db.execute('UPDATE budget.expenses SET raw_payload=jsonb_build_object(%s,true) WHERE id=%s',(marker,pk))
+    db.execute('UPDATE budget.expenses SET raw_payload=jsonb_build_object(%s::text,true) WHERE id=%s',(marker,pk))
     assert not db.execute('SELECT * FROM budget.analytics_budget_items WHERE expense_pk=%s',(pk,)).fetchall()
