@@ -160,11 +160,34 @@ def test_multiple_segmented_products_keep_each_own_code():
 
 def test_segmented_stock_code_is_kept_in_search_and_conflicting_candidate_rejected():
     name='123-4567-8 Example Widget'
-    assert product_query(name,'Canadian Tire')=='site:canadiantire.ca "123-4567-8" Example Widget'
+    assert product_query(name,'Canadian Tire')=='site:canadiantire.ca "123-4567-8"'
     evidence=candidate_evidence(name,'canadiantire.ca','Example Widget Item #123-4567-8','https://www.canadiantire.ca/en/pdp/example-widget-1234567p.html')
     assert evidence['product_code_matched'] and evidence['confidence']>=.95
     conflict=candidate_evidence(name,'canadiantire.ca','Example Widget SKU:987-6543-2','https://www.canadiantire.ca/en/pdp/example-widget.html')
     assert conflict['product_code_conflict'] and conflict['confidence']==0
+
+
+@pytest.mark.parametrize('suffix', ['1234567p.html', '1234567p.1234567.html'])
+def test_canadian_tire_product_path_correlates_stock_body_with_name_evidence(suffix):
+    evidence=candidate_evidence('123-4567-8 EXMPL WDGT','canadiantire.ca','Example Widget',
+                                'https://www.canadiantire.ca/en/pdp/example-widget-'+suffix)
+    assert evidence['product_code_matched'] and evidence['confidence']>=.95
+    unrelated=candidate_evidence('123-4567-8 Other Product','canadiantire.ca','Example Widget',
+                                 'https://www.canadiantire.ca/en/pdp/example-widget-'+suffix)
+    assert unrelated['confidence']==0
+
+
+def test_canadian_tire_path_code_conflict_and_query_injection_cannot_match():
+    name='123-4567-8 Example Widget'
+    conflict=candidate_evidence(name,'canadiantire.ca','Example Widget',
+        'https://www.canadiantire.ca/en/pdp/example-widget-9876543p.html?rq=123-4567-8')
+    assert conflict['product_code_conflict'] and conflict['confidence']==0
+    other=candidate_evidence(name,'walmart.ca','Example Widget',
+        'https://www.walmart.ca/en/ip/example-widget-1234567p.html')
+    assert not other['product_code_matched']
+    query=candidate_evidence(name,'canadiantire.ca','Example Widget',
+        'https://www.canadiantire.ca/en/pdp/example-widget.html?rq=123-4567-8')
+    assert not query['product_code_matched']
 
 
 def test_api_recovers_segmented_stock_code_without_changing_item_or_category():
