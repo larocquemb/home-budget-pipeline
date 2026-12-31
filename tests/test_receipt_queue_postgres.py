@@ -312,3 +312,40 @@ def test_printed_gst_and_pst_persist_separately(source, monkeypatch):
         assert backlog.process_candidate(conn,backlog.ReceiptCandidate(source,receipt.source_sha256),source.parent,source.parent/'cache') == 'succeeded'
         row=conn.execute('SELECT receipt_gst,receipt_pst FROM budget.expenses WHERE source_sha256=%s',(receipt.source_sha256,)).fetchone()
         assert tuple(map(float,row)) == (.5,1.)
+
+
+def test_unknown_tax_breakdown_persists_without_inventing_components(source, monkeypatch):
+    import psycopg
+    receipt = receipt_for(source)
+    receipt.subtotal, receipt.tax, receipt.total = 30.0, None, 33.6
+    receipt.items = [backlog.scan.ScannedItem('Synthetic item', 30.0)]
+    receipt.text = 'Synthetic item 30.00\nSubtotal 30.00\nTotal 33.60'
+    receipt.extraction_status = 'review'
+    receipt.review_reasons = ['missing_tax_breakdown']
+    monkeypatch.setattr(backlog, 'parse_scans_parallel', lambda *a, **kw: [receipt])
+    with psycopg.connect(os.environ['TEST_DATABASE_URL']) as conn:
+        assert backlog.process_candidate(conn, backlog.ReceiptCandidate(source, receipt.source_sha256), source.parent, source.parent/'cache') == 'review_required'
+        row = conn.execute('SELECT receipt_gst, receipt_pst, receipt_total_charged, raw_payload FROM budget.expenses WHERE source_sha256=%s', (receipt.source_sha256,)).fetchone()
+        assert row[:2] == (None, None)
+        assert float(row[2]) == 33.6
+        assert 'missing_tax_breakdown' in row[3]['review_reasons']
+
+
+def test_tax_constraint_upgrade_preserves_existing_amounts():
+    import psycopg
+    from home_budget_pipeline.db_setup import CONSTRAINTS_SCHEMA
+    schema = 'test_tax_upgrade_' + uuid.uuid4().hex
+    with psycopg.connect(os.environ['TEST_DATABASE_URL'], autocommit=True) as conn:
+        conn.execute(f'CREATE SCHEMA {schema}')
+        try:
+            conn.execute(f'CREATE TABLE {schema}.expenses (receipt_gst numeric NOT NULL DEFAULT 0, receipt_pst numeric NOT NULL DEFAULT 0)')
+            conn.execute(f'CREATE TABLE {schema}.expense_items (item_name_norm text)')
+            conn.execute(f'INSERT INTO {schema}.expenses VALUES (1.5, 2.1)')
+            migration = CONSTRAINTS_SCHEMA.read_text().replace('budget.', schema + '.')
+            conn.execute(migration)
+            conn.execute(migration)  # Startup upgrades must be repeatable.
+            assert tuple(map(float, conn.execute(f'SELECT * FROM {schema}.expenses').fetchone())) == (1.5, 2.1)
+            conn.execute(f'INSERT INTO {schema}.expenses VALUES (NULL, NULL)')
+            assert conn.execute(f'SELECT count(*) FROM {schema}.expenses WHERE receipt_gst IS NULL AND receipt_pst IS NULL').fetchone() == (1,)
+        finally:
+            conn.execute(f'DROP SCHEMA {schema} CASCADE')
