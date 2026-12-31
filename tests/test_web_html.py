@@ -268,8 +268,9 @@ def test_expense_detail_category_dropdown_creates_override_action():
     assert 'class="category-override-form" data-item-id="12"' in text
     assert '<option value="Groceries" selected>Groceries</option>' in text
     assert '<option value="Indoor Supplies">Indoor Supplies</option>' in text
-    assert "Save override" in text
-    assert f"{web_app.BASE_PATH}/api/category-overrides" in text
+    assert "Set category" in text
+    assert f"{web_app.BASE_PATH}/api/item-categories" in text
+    assert 'data-previous-category=' in text
     assert "X-Ledger-Action" in text
 
 

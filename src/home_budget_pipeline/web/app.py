@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from .item_categories import category_javascript, category_toolbar, category_control
+
 import hmac
 import html
 import io
+import json
 import mimetypes
 import os
 from datetime import datetime
@@ -40,6 +43,14 @@ app = FastAPI(title="BrownRook Ledger", version="0.4.0")
 class CategoryOverrideRequest(BaseModel):
     expense_item_id: int = Field(gt=0)
     category: str = Field(min_length=1, max_length=200)
+
+
+class ItemCategoryRequest(CategoryOverrideRequest):
+    expected_category: Optional[str] = Field(..., max_length=200)
+
+
+class ItemCategoryBatchRequest(BaseModel):
+    items: list[ItemCategoryRequest] = Field(min_length=1, max_length=500)
 
 
 class CategoryRuleRequest(BaseModel):
@@ -205,6 +216,34 @@ def api_expense_detail(expense_pk: int, service: LedgerQueryService = Depends(qu
     if result is None:
         raise HTTPException(status_code=404, detail="expense not found")
     return result
+
+
+@app.post(f"{BASE_PATH}/api/item-categories/batch")
+def api_item_categories(request: ItemCategoryBatchRequest, x_ledger_action: Optional[str] = Header(default=None),
+                        service: LedgerQueryService = Depends(query_service), identity: dict[str,str] = Depends(authenticated_identity)):
+    if x_ledger_action != 'item-category':
+        raise HTTPException(status_code=403, detail='item category action header missing')
+    try:
+        return service.set_item_categories([item.model_dump() for item in request.items],
+            actor_user=identity['user'],actor_email=identity.get('email') or None)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if str(exc).startswith('Category changed') else 422,detail=str(exc)) from exc
+
+
+@app.post(f"{BASE_PATH}/api/item-categories")
+def api_item_category(request: ItemCategoryRequest, x_ledger_action: Optional[str] = Header(default=None),
+                      service: LedgerQueryService = Depends(query_service), identity: dict[str,str] = Depends(authenticated_identity)):
+    if x_ledger_action != 'item-category':
+        raise HTTPException(status_code=403, detail='item category action header missing')
+    try:
+        return service.set_item_category(request.expense_item_id, request.category,
+            expected_category=request.expected_category, actor_user=identity['user'], actor_email=identity.get('email') or None)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if str(exc).startswith('Category changed') else 422, detail=str(exc)) from exc
 
 
 @app.post(f"{BASE_PATH}/api/category-overrides")
@@ -676,16 +715,13 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{esc(item.get('item_name'))}</td>
 <td>{esc(item.get('department'))}</td>
 <td><form class="item-description-form" data-item-id="{esc(item.get('expense_item_id'))}"><input name="product_description" value="{esc(item.get('product_description'))}" placeholder="Additional description"><input name="product_url" type="url" value="{esc(item.get('product_url'))}" placeholder="Merchant product URL"><button type="submit">Save</button><small class="description-save-status muted"></small>{f'<br><a href="{esc(item.get("product_url"))}" target="_blank" rel="noopener">View product</a>' if item.get('product_url') else ''}</form></td>
-<td><form class="category-override-form" data-item-id="{esc(item.get('expense_item_id'))}">
-<select name="category" aria-label="Category for {esc(item.get('item_name'))}">{options}</select>
-<button type="submit">Save override</button><small class="category-save-status muted"></small>
-</form></td>
+<td>{category_control(item,categories,form_class='category-override-form')}</td>
 <td>{esc(item.get('category_group_name'))}</td>
 <td class="num">{money(item.get('line_total'))}</td>
 <td>{esc(item.get('category_source'))}</td>
 <td>{esc(item.get('category_confidence'))}</td>
 </tr>""")
-    detail += """<h2>Line items</h2><table><thead><tr>
+    detail += "<h2>Line items</h2>" + category_toolbar() + """<table><thead><tr>
 <th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Amount</th><th>Category source</th><th>Confidence</th>
 </tr></thead><tbody>""" + "".join(item_rows) + """</tbody></table>
 <script>
@@ -696,29 +732,7 @@ for (const form of document.querySelectorAll('.item-description-form')) {
     const result = await response.json(); status.textContent = response.ok ? ' Saved' : ` ${result.detail || 'Unable to save'}`;
   });
 }
-for (const form of document.querySelectorAll('.category-override-form')) {
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const button = form.querySelector('button');
-    const status = form.querySelector('.category-save-status');
-    button.disabled = true;
-    status.textContent = ' Saving…';
-    try {
-      const response = await fetch('""" + f"{BASE_PATH}/api/category-overrides" + """', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-Ledger-Action': 'category-override'},
-        body: JSON.stringify({expense_item_id: Number(form.dataset.itemId), category: form.category.value})
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Unable to save override');
-      status.textContent = ` Saved rule; updated ${result.affected_items} item(s)`;
-      setTimeout(() => window.location.reload(), 700);
-    } catch (error) {
-      status.textContent = ` ${error.message}`;
-      button.disabled = false;
-    }
-  });
-}
+""" + category_javascript(BASE_PATH) + """
 </script>"""
     detail += "<h2>Receipt evidence</h2>" + table(expense.get("evidence", ()), (("id", "Evidence"), ("evidence_type", "Type"), ("source_reference", "Source file"), ("transaction_datetime", "Date/time"), ("total", "Total"), ("extraction_status", "Extraction")), links={"id": f"{BASE_PATH}/evidence/{{value}}"}, money_columns={"total"})
     return page(f"Expense {expense_pk}", detail, base_path=BASE_PATH, identity=identity)

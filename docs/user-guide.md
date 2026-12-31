@@ -150,10 +150,21 @@ merchant, or review state. Opening an expense shows:
 - linked receipt evidence and the original document.
 
 From an expense, you can save an additional item description or merchant
-product URL. You can also save a category override. An override creates or
-updates an approved exact-match rule for the same source and merchant, applies
-it to matching imported items, and records the authenticated user in the audit
-history.
+product URL. Choose categories for any items, then click **Save categories** to
+save all changed selections together. **Set category** saves just that row and
+keeps your other unsaved selections in place. These assignments affect only the
+selected items; they create no reusable rule. Changes retain the authenticated
+reviewer and previous category in audit history and survive OCR refreshes.
+
+On a receipt, edit **Merchant** and click **Save merchant** to correct its name.
+The previous value and authenticated reviewer are retained, and the correction
+survives reprocessing. Other unsaved category selections stay in place.
+
+Use **Enrich all items** near the receipt summary, or **Enrich** beside one item,
+to request product identification. Progress and results update on the same page,
+so unsaved category choices stay in place. Searches use the configured retailer
+and retained receipt evidence; uncertain matches remain for review. Manually
+accepted product details and individual categories are preserved.
 
 ### 5. Category rules
 
@@ -197,7 +208,7 @@ financial transactions.
   exhausted, after which an operator can reset it with `ledger receipts retry`
   once the underlying problem is fixed.
 
-Write controls are limited to category overrides, category-rule management, and
+Write controls include individual category assignments, merchant edits, category-rule management, and
 item description/product-link corrections, including explicit recommendation
 acceptance. Read queries use read-only database
 transactions; supported changes use explicit transactions and retain the

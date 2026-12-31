@@ -14,7 +14,7 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Optional
 
-from .receipts.item_codes import item_identity, matching_item_name
+from .receipts.item_codes import item_identity, matching_item_name, valid_gtin
 
 LOG = logging.getLogger(__name__)
 SCORING_VERSION = 'receipt-evidence-v6'
@@ -28,6 +28,8 @@ RETAILER_DOMAINS = {
     "sobeys": "sobeys.com",
     "wholesale club": "wholesaleclub.ca",
     "old navy": "oldnavy.gapcanada.ca",
+    "bass pro": "basspro.com",
+    "maurices": "maurices.com",
 }
 BARCODE_RE = re.compile(r"\b\d{8,14}\b")
 RECEIPT_SUFFIX_RE = re.compile(r"\s+\$?\d+[.,]\d{2}\.?(?:\s+(?:BC|BR|GP|LP|FP|[ACBHT]))?\s*$|(?:\s+\d+[.,]\d{2})?\s+(?:GP|LP|FP|H|A|B|T)$", re.IGNORECASE)
@@ -41,6 +43,8 @@ PRODUCT_PATH_MARKERS = {
     "sobeys.com": ("/products/",),
     "wholesaleclub.ca": ("/product/",),
     "oldnavy.gapcanada.ca": ("/browse/product.do",),
+    "basspro.com": ("/p/", "/shop/en/"),
+    "maurices.com": ("/product/",),
 }
 
 
@@ -64,6 +68,8 @@ def product_query(item_name: str, merchant: str) -> Optional[str]:
     identity = item_identity({'item_name': item_name}, merchant)
     if identity['discount_for_product_code']:
         return None
+    if valid_gtin(identity['product_code']) and not (domain=='costco.ca' and len(identity['product_code'])==8):
+        return f'site:{domain} "{identity["product_code"]}"'
     if identity['product_code']:
         terms = re.sub(r"[^A-Za-z0-9 .%]+", " ", identity['receipt_item_name'])
         terms = re.sub(r"\s+", " ", terms).strip()
@@ -227,7 +233,14 @@ def candidate_evidence(item_name: str, domain: str, title: str, url: str, snippe
         return {"confidence": 0.0, "product_page": product_page,
                 "reason": "discount_adjustment", "tokens": [], **identity}
     barcode = BARCODE_RE.search(item_name or "")
-    if not identity['product_code'] and barcode and barcode.group(0) in source_words:
+    advertised_gtins = {value.zfill(14) for value in re.findall(
+        r'\b(?:upc|ean|gtin|barcode)\s*(?:number|no\.?|#|:)?\s*(\d{8,14})\b', title, re.I) if valid_gtin(value)}
+    if valid_gtin(identity['product_code']) and advertised_gtins and identity['product_code'].zfill(14) not in advertised_gtins:
+        return {'confidence':0.0,'product_page':product_page,'reason':'conflicting_barcode',
+                'tokens':[],'product_code':identity['product_code'],'product_code_conflict':True}
+    if barcode and (not identity['product_code'] or valid_gtin(identity['product_code'])) and (
+            barcode.group(0) in source_words or (valid_gtin(barcode.group(0)) and any(
+                valid_gtin(word) and word.zfill(14)==barcode.group(0).zfill(14) for word in source_words))):
         return {"confidence": 1.0 if product_page else 0.0, "product_page": product_page,
                 "reason": "exact_barcode", "tokens": []}
     item_text = evidence_text(identity['receipt_item_name'])
@@ -322,12 +335,14 @@ def candidate_evidence(item_name: str, domain: str, title: str, url: str, snippe
     advertised_codes = set(re.findall(r"\b(?:item|sku)\s*(?:number|no\.?|#|:)\s*:?\s*(\d{3,8})\b", title, re.I))
     if exact_code and evidence and all(e['weight'] >= .85 for e in evidence):
         score = max(score, .95)
-    if code and advertised_codes and code not in advertised_codes:
+    is_gtin = valid_gtin(code) and not (domain=='costco.ca' and len(code)==8)
+    code_conflict = bool(code and not is_gtin and advertised_codes and code not in advertised_codes)
+    if code_conflict:
         score = 0.0
     if not product_page:
         score = 0.0
     return {"product_code": code, "product_code_matched": exact_code,
-            "product_code_conflict": bool(code and advertised_codes and code not in advertised_codes),
+            "product_code_conflict": code_conflict,
             "confidence": round(score, 4), "product_page": product_page,
             "reason": "receipt_token_evidence" if product_page else "non_product_page", "tokens": evidence}
 
@@ -510,10 +525,18 @@ def run(*, dsn: str, api_key: str, limit: int, threshold: float, write_db: bool,
         params += (refresh, limit)
         rows = conn.execute(f"""
             SELECT i.id, i.item_name, e.store_name, i.expense_pk AS receipt_id,
-                   i.line_total, e.raw_payload->'items' AS source_items
+                   i.line_total, e.raw_payload->'items' AS source_items,
+                   e.raw_payload->>'ocr_text' AS source_text
               FROM budget.expense_items i JOIN budget.expenses e ON e.id=i.expense_pk
              WHERE {missing_filter} {result_filter}
                AND (e.store_name ILIKE ANY(%s)) {item_filter}
+               AND NOT (COALESCE(e.raw_payload,'{{}}'::jsonb) ? 'receipt_deleted')
+               AND NOT (COALESCE(e.raw_payload,'{{}}'::jsonb) ? 'duplicate_merge')
+               AND NOT (COALESCE(i.product_description,'')<>'' AND EXISTS (
+                   SELECT 1 FROM budget.expense_item_description_audit human
+                    WHERE human.expense_item_id=i.id AND human.actor_user<>'product-enrichment'
+                      AND human.new_description IS NOT DISTINCT FROM i.product_description
+                      AND human.new_url IS NOT DISTINCT FROM i.product_url))
                AND (%s OR NOT (COALESCE(i.product_description,'')<>'' AND COALESCE(i.product_url,'')<>''
                    AND EXISTS (SELECT 1 FROM budget.product_enrichment_results accepted
                        WHERE accepted.expense_item_id=i.id AND accepted.status='accepted'
@@ -531,7 +554,7 @@ def run(*, dsn: str, api_key: str, limit: int, threshold: float, write_db: bool,
             query_cache.context = {'item_id': row['id'], 'merchant': row['store_name']}
             stats["considered"] += 1
             merchant = row["store_name"] or ""
-            original_item_name = matching_item_name(row, merchant, row.get('source_items'))
+            original_item_name = matching_item_name(row, merchant, row.get('source_items'), row.get('source_text'))
             domain = retailer_domain(merchant)
             query = product_query(original_item_name, merchant)
             if not query or not domain:
@@ -545,7 +568,7 @@ def run(*, dsn: str, api_key: str, limit: int, threshold: float, write_db: bool,
                 if row['receipt_id'] not in receipt_readings:
                     receipt_readings[row['receipt_id']] = load_ocr_alternatives(conn, row['receipt_id'])
                 by_item, artifact_errors = receipt_readings[row['receipt_id']]
-                readings = by_item.get(row['id'], readings)
+                readings += [r for r in by_item.get(row['id'], ()) if r['text'] != original_item_name]
             selected_reading = original_item_name
             evaluated_candidates = []
             LOG.info("enrichment_ocr_readings item_id=%s alternatives=%s artifact_errors=%s",

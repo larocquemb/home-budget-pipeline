@@ -197,6 +197,19 @@ supporting receipt observation IDs, or abstain with all product fields null.\n''
 
 
 def execute_task(task, dsn):
+    if task.get('kind')=='receipt_enrichment':
+        import psycopg
+        from .product_enrichment import run
+        ids=task['item_ids']
+        with psycopg.connect(dsn) as conn:
+            eligible=conn.execute('''SELECT i.id FROM budget.expense_items i JOIN budget.expenses e ON e.id=i.expense_pk
+                WHERE i.id=ANY(%s) AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'receipt_deleted')
+                AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'duplicate_merge')
+                AND EXISTS (SELECT 1 FROM budget.receipt_evidence re WHERE re.expense_pk=e.id AND re.source_sha256=%s)''',
+                (ids,task['source_sha256'])).fetchall()
+            if {r[0] for r in eligible}!=set(ids):raise ValueError('Receipt items changed before enrichment')
+        return {'status':'completed','stats':run(dsn=dsn,api_key=os.environ['BRAVE_SEARCH_API_KEY'],
+            limit=len(ids),threshold=.85,write_db=True,item_ids=tuple(ids))}
     profile = providers.Profile(**task['profile'])
     if task['stage'] == 'exchange':
         return peer_review(task)

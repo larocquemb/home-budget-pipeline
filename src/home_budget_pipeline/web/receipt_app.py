@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from .item_categories import category_javascript, category_toolbar
+from .enrichment_html import script as enrichment_javascript
+
 import html
 import json
 import os
@@ -376,6 +379,60 @@ def allocation_detail(source_sha256: str, service: LedgerQueryService = Depends(
         raise HTTPException(404, str(exc)) from exc
 
 
+class MerchantEditRequest(BaseModel):
+    merchant: str = Field(min_length=1,max_length=300)
+    expected_merchant: str | None = Field(...,max_length=300)
+
+
+class EnrichmentRequest(BaseModel):
+    request_id: UUID
+    item_ids: list[int] | None = Field(default=None,min_length=1,max_length=500)
+
+
+@app.post(f"{BASE_PATH}/api/receipts/{{source_sha256}}/enrichment")
+def request_enrichment(source_sha256: str, request: EnrichmentRequest,
+                       x_ledger_action: str | None = Header(default=None),
+                       service: LedgerQueryService = Depends(query_service),
+                       identity: dict[str,str] = Depends(authenticated_identity)):
+    from .enrichment_jobs import enqueue
+    if not _RECEIPT_KEY_RE.fullmatch(source_sha256):raise HTTPException(422,'Invalid receipt identity')
+    if x_ledger_action!='receipt-enrichment':raise HTTPException(403,'enrichment action header missing')
+    try:return enqueue(service,source_sha256,request.item_ids,request.request_id,{'user':identity['user'],'email':identity.get('email')})
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except Exception as exc:raise HTTPException(503,'Unable to queue enrichment; retry this request') from exc
+
+
+@app.get(f"{BASE_PATH}/api/receipts/{{source_sha256}}/enrichment/{{request_id}}")
+def enrichment_status(source_sha256: str, request_id: UUID,
+                       service: LedgerQueryService = Depends(query_service),
+                       _: dict[str,str] = Depends(authenticated_identity)):
+    from .enrichment_jobs import status
+    if not _RECEIPT_KEY_RE.fullmatch(source_sha256):raise HTTPException(422,'Invalid receipt identity')
+    try:result=status(service,source_sha256,request_id)
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    if result['status'] in {'completed','failed'}:
+        receipt=_receipt_detail(service,source_sha256)
+        result['updates']=[{'expense_item_id':item['expense_item_id'],'description_html':esc(_item_description(item)),
+            'reading_html':_item_reading_html(item),'enrichment_html':_enrichment_html(item)}
+            for item in ((receipt or {}).get('expense') or {}).get('items',())]
+    return result
+
+
+@app.post(f"{BASE_PATH}/api/receipts/{{source_sha256}}/merchant")
+def edit_merchant(source_sha256: str, request: MerchantEditRequest,
+                  x_ledger_action: str | None = Header(default=None),
+                  service: LedgerQueryService = Depends(query_service),
+                  identity: dict[str,str] = Depends(authenticated_identity)):
+    if not _RECEIPT_KEY_RE.fullmatch(source_sha256):raise HTTPException(422,'Invalid receipt identity')
+    if x_ledger_action!='receipt-merchant':raise HTTPException(403,'merchant action header missing')
+    try:
+        return service.set_receipt_merchant(source_sha256,request.merchant,expected_merchant=request.expected_merchant,
+            actor_user=identity['user'],actor_email=identity.get('email') or None)
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(409 if str(exc).startswith('Merchant changed') else 422,str(exc)) from exc
+
+
 class AllocationCorrectionRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_version: str = Field(pattern=r'^[0-9a-f]{64}$')
@@ -580,18 +637,9 @@ def receipts_page(
     return page("Receipts", body, base_path=BASE_PATH, identity=identity)
 
 
-def _category_control(item, categories):
-    identity = item.get('expense_item_id')
-    if not identity or not categories:
-        return esc(item.get('budget_category'))
-    selected = item.get('budget_category')
-    options = '<option value="" disabled'+(' selected' if not selected else '')+'>Choose category</option>'
-    if selected and selected not in categories:
-        options += f'<option selected disabled>{esc(selected)}</option>'
-    options += ''.join(f'<option value="{esc(c)}"'+(' selected' if c==selected else '')+f'>{esc(c)}</option>' for c in categories)
-    return (f'<form class="receipt-category-form" data-item-id="{esc(identity)}">'
-            f'<select name="category" required aria-label="Category for {esc(item.get("item_name"))}">{options}</select>'
-            '<button type="submit">Save category rule</button><small class="category-status" role="status"></small></form>')
+def _category_control(item,categories):
+    from .item_categories import category_control
+    return category_control(item,categories)
 
 
 def _enrichment_html(item: dict[str, Any]) -> str:
@@ -764,9 +812,16 @@ def receipt_page(
                          '. Previous extraction remains below until new results are saved.</small>')
     elif receipt.get('request_completed_at'):
         progress_note = '<small>Latest request saved '+esc(receipt['request_completed_at'])+'</small>'
+    merchant_control=esc(merchant)
+    if expense_pk and not (deleted or duplicate):
+        merchant_control=(f'<form id="edit-merchant" data-receipt="{esc(source_sha256)}" data-previous-merchant="{esc(json.dumps(merchant))}">'
+            f'<input name="merchant" aria-label="Merchant" required maxlength="300" value="{esc(merchant)}">'
+            '<button type="submit">Save merchant</button><small role="status"></small></form>')
+    enrich_all_control=(f'<div><strong>Product details</strong><br><button type="button" class="enrich-button" data-receipt="{esc(source_sha256)}">Enrich all items</button> '
+        '<small id="receipt-enrichment-status" role="status"></small></div>' if expense.get('items') and not (duplicate or deleted) else '')
     header = f"""<div class="card"><div class="grid">
 <div><strong>Receipt</strong><br>{esc(filename)}</div>
-<div><strong>Merchant</strong><br>{esc(merchant)}</div>
+<div><strong>Merchant</strong><br>{merchant_control}</div>
 <div><strong>Store</strong><br>{esc(evidence.get('store') or expense.get('store'))}</div>
 <div><strong>Address</strong><br>{esc(evidence.get('store_address') or expense.get('store_address'))}</div>
 <div><strong>Phone</strong><br>{esc(evidence.get('store_phone') or expense.get('store_phone'))}</div>
@@ -777,6 +832,7 @@ def receipt_page(
 {extraction_html}
 <div><strong>Source</strong><br>{esc(source_reference)}</div>
 <div><strong>Accounting record</strong><br>{canonical_expense}</div>
+{enrich_all_control}
 </div></div>"""
 
     if not deleted:
@@ -804,13 +860,15 @@ def receipt_page(
         if item.get('discount_for_product_code'):
             code_html += '<br><small>Discount for ' + esc(item['discount_for_product_code']) + '</small>'
         description_html = esc(_item_description(dict(item))) or '<span class="muted">Awaiting product identification</span>'
+        enrich_control=(f'<button type="button" class="enrich-button" data-receipt="{esc(source_sha256)}" data-item-id="{esc(item.get("expense_item_id"))}">Enrich</button>'
+            if item.get('expense_item_id') and not (duplicate or deleted) else '')
         item_rows.append(
-            "<tr>"
+            f'<tr data-expense-item-id="{esc(item.get("expense_item_id"))}">'
             f"<td>{code_html}</td>"
             f"<td>{esc(item.get('department'))}</td>"
-            f"<td>{_item_reading_html(dict(item))}</td>"
-            f"<td>{description_html}</td>"
-            f"<td>{_enrichment_html(dict(item))}{_recommendation_html(dict(item), source_sha256)}</td>"
+            f'<td data-item-reading>{_item_reading_html(dict(item))}</td>'
+            f'<td data-product-description>{description_html}</td>'
+            f'<td><div class="enrichment-result">{_enrichment_html(dict(item))}</div>{enrich_control}{_recommendation_html(dict(item), source_sha256)}</td>'
             f"<td>{_category_control(item, categories)}</td>"
             f"<td>{esc(item.get('category_group_name'))}</td>"
             f'<td class="num">{money(item.get("line_total"))}</td>'
@@ -825,7 +883,7 @@ def receipt_page(
         allocation_review
         +
         '<h2>Line items</h2>'
-        + ('<p>Saving a category rule also categorizes matching receipt descriptions from the same merchant.</p>' if categories else '')
+        + (category_toolbar() if categories else '')
         + (f'<form id="refresh-items" data-receipt="{esc(source_sha256)}"><button type="submit">Apply accepted matches and category rules</button>'
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
@@ -899,20 +957,25 @@ for(const form of document.querySelectorAll('.accept-recommendation')) {
     } catch(error) {status.textContent=error.message;button.disabled=false;}
   });
 }
+const merchantForm=document.getElementById('edit-merchant');
+if(merchantForm)merchantForm.addEventListener('submit',async event=>{
+  event.preventDefault();const button=merchantForm.querySelector('button'),status=merchantForm.querySelector('[role="status"]');
+  button.disabled=true;merchantForm.merchant.disabled=true;status.textContent='Saving…';
+  const old=JSON.parse(merchantForm.dataset.previousMerchant);
+  try{
+    const response=await fetch(""" + json.dumps(BASE_PATH) + """+'/api/receipts/'+encodeURIComponent(merchantForm.dataset.receipt)+'/merchant',{
+      method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Ledger-Action':'receipt-merchant'},
+      body:JSON.stringify({merchant:merchantForm.merchant.value,expected_merchant:old})});
+    const result=await response.json();if(!response.ok)throw Error(result.detail||'Unable to save merchant');
+    merchantForm.merchant.value=result.merchant;merchantForm.dataset.previousMerchant=JSON.stringify(result.merchant);
+    const heading=document.querySelector('h1');if(old&&heading)heading.textContent=heading.textContent.replace(old,result.merchant);
+    if(old)document.title=document.title.replace(old,result.merchant);
+    status.textContent='Merchant saved.';
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=false;merchantForm.merchant.disabled=false;}
+});
 const processForm=document.getElementById('reprocess-receipt');
-for(const form of document.querySelectorAll('.receipt-category-form')){
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('.category-status');
-    button.disabled=true;status.textContent='Saving…';
-    try{
-      const response=await fetch(""" + json.dumps(BASE_PATH) + """+'/api/category-overrides',{
-        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Ledger-Action':'category-override'},
-        body:JSON.stringify({expense_item_id:Number(form.dataset.itemId),category:form.category.value})});
-      const result=await response.json();if(!response.ok)throw Error(result.detail||'Unable to save category');
-      status.textContent='Saved; updated '+result.affected_items+' matching item(s).';window.location.reload();
-    }catch(error){status.textContent=error.message;button.disabled=false;}
-  });
-}
+""" + category_javascript(BASE_PATH) + enrichment_javascript(BASE_PATH) + """
 if(processForm) processForm.addEventListener('submit',async event=>{
   event.preventDefault();const buttons=processForm.querySelectorAll('button'),status=document.getElementById('reprocess-status');
   const mode=event.submitter?.value||'auto';

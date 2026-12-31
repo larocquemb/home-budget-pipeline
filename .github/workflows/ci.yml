@@ -124,6 +124,12 @@ jobs:
             -f sql/schema_constraints.sql
           psql -h localhost -U test -d home_budget \
             -v ON_ERROR_STOP=1 \
+            -f sql/migrations/category_mapping_audit.sql
+          psql -h localhost -U test -d home_budget \
+            -v ON_ERROR_STOP=1 \
+            -f sql/migrations/category_mapping_audit.sql
+          psql -h localhost -U test -d home_budget \
+            -v ON_ERROR_STOP=1 \
             -f sql/product_enrichment.sql
           psql -h localhost -U test -d home_budget \
             -v ON_ERROR_STOP=1 \

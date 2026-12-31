@@ -79,3 +79,40 @@ def test_legacy_electronic_metadata_requires_exact_item_amount_and_unambiguous_c
     assert matching_item_name(item,'Costco',sources)=='0123456 CETAPHIL'
     assert item_identity({**item,'line_total':9.99},'Costco',sources)['product_code'] is None
     assert item_identity(item,'Costco',sources+[{**sources[0],'sku':'7654321'}])['product_code'] is None
+
+
+def test_following_barcode_requires_matching_product_price_and_checksum():
+    item={'item_name':'Example Widget','line_total':14.50}
+    text='Example Widget CA$14.50\n4006381333931\nTOTAL 14.50\n012345678905'
+    assert item_identity(item,'Example retailer',receipt_text=text)['product_code']=='4006381333931'
+    for broken in [text.replace('14.50','14.51',1),text.replace('3931','3932'),text.replace('Widget','Other'),text.replace('\n4006','\nTransaction record\n4006')]:
+        assert item_identity(item,'Example retailer',receipt_text=broken)['product_code'] is None
+    conflict=text+'\nExample Widget 14.50\n012345678905'
+    assert item_identity(item,'Example retailer',receipt_text=conflict)['product_code'] is None
+    assert item_identity({'item_name':'Total','line_total':14.50},'Example retailer',receipt_text=text)['product_code'] is None
+
+
+def test_generic_barcode_survives_display_and_uses_bass_pro_product_pages():
+    from home_budget_pipeline.product_enrichment import retailer_domain
+    code='012345678905'
+    assert item_identity({'item_name':code+' Example Widget'},'Example')['product_code']==code
+    assert retailer_domain('Bass Pro Shops Outpost')=='basspro.com'
+    assert product_query(code+' Example Widget','Bass Pro Shops')=='site:basspro.com "'+code+'"'
+    evidence=candidate_evidence(code+' Example Widget','basspro.com','Example Widget SKU: 123456','https://www.basspro.com/p/example-widget')
+    assert evidence['confidence']>=.9 and not evidence['product_code_conflict']
+    assert candidate_evidence(code+' Example Widget','basspro.com','Example Widget','https://www.basspro.com/l/widgets')['confidence']==0
+    conflict=candidate_evidence(code+' Example Widget','basspro.com','Example Widget UPC:4006381333931','https://www.basspro.com/p/example-widget')
+    assert conflict['confidence']==0 and conflict['product_code_conflict']
+
+
+def test_api_recovers_adjacent_barcode_without_renaming_reviewed_item():
+    class Service(LedgerQueryService):
+        def _fetch(self,sql,params=()):
+            if 'analytics_expenses a' in sql:
+                return ({'expense_pk':1,'store_name':'Example shop','source_text':'Example Widget 14.50\n4006381333931'},)
+            if 'analytics_expense_items a' in sql:
+                return ({'expense_item_id':1,'item_name':'Example Widget','line_total':14.50,'budget_category':'Gifts'},)
+            return ()
+    item=Service().expense_detail(1)['items'][0]
+    assert item['product_code']=='4006381333931'
+    assert item['item_name']=='Example Widget' and item['budget_category']=='Gifts'

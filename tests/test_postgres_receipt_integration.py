@@ -16,6 +16,53 @@ if not TEST_DATABASE_URL:
     pytest.skip("TEST_DATABASE_URL is not set", allow_module_level=True)
 
 
+def test_set_category_is_item_only_audited_and_survives_rules():
+    import psycopg
+    from psycopg.rows import dict_row
+    from uuid import uuid4
+    tag=uuid4().hex
+    with psycopg.connect(TEST_DATABASE_URL) as conn:
+        group=conn.execute('INSERT INTO budget.category_groups(group_key,group_name) VALUES (%s,%s) RETURNING id',(tag,tag)).fetchone()[0]
+        cats=[tag+'A',tag+'B']
+        for cat in cats:conn.execute('INSERT INTO budget.expense_categories(category_name,group_id) VALUES (%s,%s)',(cat,group))
+        expense=conn.execute("INSERT INTO budget.expenses(source,order_id,store_name) VALUES ('scanned',%s,%s) RETURNING id",(tag,tag)).fetchone()[0]
+        ids=[conn.execute('INSERT INTO budget.expense_items(expense_pk,item_name,budget_category,line_total) VALUES (%s,%s,%s,5) RETURNING id',(expense,tag,cats[0])).fetchone()[0] for _ in range(2)]
+        before_rules=conn.execute('SELECT count(*) FROM budget.expense_category_mappings').fetchone()[0]
+        conn.commit()
+    service=LedgerQueryService(connect=lambda:psycopg.connect(TEST_DATABASE_URL,row_factory=dict_row))
+    rule=None
+    try:
+        saved=service.set_item_category(ids[0],cats[1],expected_category=cats[0],actor_user='Test reviewer',actor_email='test@example.com')
+        assert saved['affected_items']==1
+        with pytest.raises(ValueError,match='Category changed'):
+            service.set_item_category(ids[0],cats[0],expected_category=cats[0],actor_user='Stale reviewer')
+        with psycopg.connect(TEST_DATABASE_URL) as conn:
+            assert conn.execute('SELECT count(*) FROM budget.expense_category_mappings').fetchone()[0]==before_rules
+            assert conn.execute('SELECT id,budget_category,category_source FROM budget.expense_items WHERE expense_pk=%s ORDER BY id',(expense,)).fetchall()==[(ids[0],cats[1],'manual'),(ids[1],cats[0],None)]
+            assert conn.execute('SELECT expense_item_id,old_category,new_category,actor_user FROM budget.expense_item_category_audit WHERE id=%s',(saved['audit_id'],)).fetchone()==(ids[0],cats[0],cats[1],'Test reviewer')
+        rule=service.save_category_rule(rule_id=None,source='scanned',merchant=tag,match_type='exact',match_text=tag,category=cats[0],priority=10,is_active=True,actor_user='Test reviewer')
+        assert rule['affected_items']==1
+        with pytest.raises(ValueError,match='Category changed'):
+            service.set_item_categories([
+                {'expense_item_id':ids[0],'category':cats[0],'expected_category':cats[1]},
+                {'expense_item_id':ids[1],'category':cats[1],'expected_category':cats[1]}],actor_user='Test reviewer')
+        with psycopg.connect(TEST_DATABASE_URL) as conn:
+            assert conn.execute('SELECT budget_category,category_source FROM budget.expense_items WHERE id=%s',(ids[0],)).fetchone()==(cats[1],'manual')
+            assert conn.execute('SELECT count(*) FROM budget.expense_item_category_audit WHERE expense_item_id=ANY(%s)',(ids,)).fetchone()==(1,)
+        batch=service.set_item_categories([
+            {'expense_item_id':ids[0],'category':cats[1],'expected_category':cats[1]},
+            {'expense_item_id':ids[1],'category':cats[1],'expected_category':cats[0]}],actor_user='Test reviewer')
+        assert batch['affected_items']==2
+    finally:
+        with psycopg.connect(TEST_DATABASE_URL) as conn:
+            conn.execute('DELETE FROM budget.expense_item_category_audit WHERE expense_item_id=ANY(%s)',(ids,))
+            if rule:
+                conn.execute('DELETE FROM budget.expense_category_mapping_audit WHERE mapping_id=%s',(rule['mapping_id'],))
+                conn.execute('DELETE FROM budget.expense_category_mappings WHERE id=%s',(rule['mapping_id'],))
+            conn.execute('DELETE FROM budget.expense_items WHERE expense_pk=%s',(expense,));conn.execute('DELETE FROM budget.expenses WHERE id=%s',(expense,))
+            conn.execute('DELETE FROM budget.expense_categories WHERE category_name=ANY(%s)',(cats,));conn.execute('DELETE FROM budget.category_groups WHERE id=%s',(group,))
+
+
 def test_ocr_refresh_categorizes_and_preserves_reviewed_item_identity():
     import psycopg
     from uuid import uuid4
@@ -44,6 +91,39 @@ def test_ocr_refresh_categorizes_and_preserves_reviewed_item_identity():
                 assert conn.execute('SELECT id,budget_category FROM budget.expense_items WHERE expense_pk=%s ORDER BY id',(pk,)).fetchall() == refreshed
         finally:
             conn.rollback()
+
+
+def test_manual_merchant_edit_is_audited_version_checked_and_survives_refresh():
+    import psycopg
+    from psycopg.rows import dict_row
+    from uuid import uuid4
+    from home_budget_pipeline.receipts.evidence import upsert_evidence
+    tag=uuid4().hex;sha=tag+uuid4().hex
+    receipt=ingest.ScannedReceipt('example.pdf','integration/'+tag+'.pdf',sha,
+        'Original Retailer','2030-08-14',None,10,0,10,items=[ingest.ScannedItem('Example item',10)])
+    with psycopg.connect(TEST_DATABASE_URL) as conn,patch.object(ingest,'resolve_owner_from_db',return_value=None):
+        pk=ingest.upsert_receipt(conn,receipt)
+        upsert_evidence(conn,receipt,expense_pk=pk)
+        items_before=conn.execute('SELECT id,item_name,line_total FROM budget.expense_items WHERE expense_pk=%s',(pk,)).fetchall()
+        conn.commit()
+    service=LedgerQueryService(connect=lambda:psycopg.connect(TEST_DATABASE_URL,row_factory=dict_row))
+    try:
+        saved=service.set_receipt_merchant(sha,'Reviewed Retailer',expected_merchant='Original Retailer',actor_user='Test reviewer')
+        with pytest.raises(ValueError,match='Merchant changed'):
+            service.set_receipt_merchant(sha,'Stale Retailer',expected_merchant='Original Retailer',actor_user='Test reviewer')
+        with psycopg.connect(TEST_DATABASE_URL) as conn,patch.object(ingest,'resolve_owner_from_db',return_value=None):
+            ingest.upsert_receipt(conn,receipt);upsert_evidence(conn,receipt,expense_pk=pk)
+            assert conn.execute('SELECT store_name,expense_total FROM budget.expenses WHERE id=%s',(pk,)).fetchone()==('Reviewed Retailer',Decimal('10'))
+            assert conn.execute('SELECT merchant FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,)).fetchone()==('Reviewed Retailer',)
+            assert conn.execute('SELECT id,item_name,line_total FROM budget.expense_items WHERE expense_pk=%s',(pk,)).fetchall()==items_before
+            event=conn.execute("SELECT payload FROM lineage.receipt_events WHERE payload->>'review_id'=%s",(saved['review_id'],)).fetchone()[0]
+            assert event['actor']=='Test reviewer' and event['before']['expenses'][0]['store_name']=='Original Retailer'
+    finally:
+        with psycopg.connect(TEST_DATABASE_URL) as conn:
+            conn.execute('DELETE FROM lineage.receipt_events WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM budget.receipt_evidence WHERE source_sha256=%s',(sha,))
+            conn.execute('DELETE FROM budget.expense_items WHERE expense_pk=%s',(pk,))
+            conn.execute('DELETE FROM budget.expenses WHERE id=%s',(pk,))
 
 
 def test_uncategorized_ocr_item_satisfies_real_postgres_schema():
