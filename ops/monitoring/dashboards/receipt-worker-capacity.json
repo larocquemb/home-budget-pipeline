@@ -19,9 +19,9 @@
   "panels": [
     {
       "id": 15,
-      "type": "stat",
+      "type": "bargauge",
       "title": "Ready receipt workers \u2014 per node",
-      "description": "Live Kubernetes pod readiness, sampled every 15 seconds. Excludes terminating and non-Running pods. Zero means a successful inventory found no Ready workers on that node; unavailable inventory produces no count. Samples older than 45 seconds are hidden.",
+      "description": "Live Kubernetes pod readiness, sampled every 15 seconds. Excludes terminating and non-Running pods. Zero means a successful inventory found no Ready workers on that node; unavailable inventory produces no count. Samples older than 45 seconds are hidden. All bars share a 0\u201316 worker scale for comparison; this is a count, not a percentage of node capacity.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -44,11 +44,19 @@
         "defaults": {
           "unit": "short",
           "decimals": 0,
-          "min": 0
+          "min": 0,
+          "max": 16,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
         },
         "overrides": []
       },
       "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -56,10 +64,10 @@
           "fields": "",
           "values": false
         },
-        "textMode": "value_and_name",
-        "colorMode": "value",
-        "graphMode": "none",
-        "orientation": "horizontal"
+        "minVizWidth": 0,
+        "minVizHeight": 20,
+        "sizing": "auto",
+        "valueMode": "color"
       }
     },
     {
