@@ -20,7 +20,15 @@ def normalize(text):
     from .net_price_blocks import normalize as normalize_net_prices
     from .stock_blocks import normalize as normalize_stock_blocks
     from .stock_columns import normalize as normalize_stock_columns
+    from .merchant_profiles import normalize as normalize_profile
+    text, profile = normalize_profile(text)
     lines,details=normalize_net_prices(text.split('\n'))
+    if profile:
+        for rewrite in profile['rewrites']:
+            details.setdefault(rewrite['start_line'], {
+                'money_line_number': rewrite['end_line'], 'kind': 'literal',
+                'layout_rule': rewrite['rule'], 'layout_profile': profile['value'],
+            })
     lines,stock_details=normalize_stock_blocks(lines);details.update(stock_details)
     lines,column_details=normalize_stock_columns(lines);details.update(column_details);original=list(lines)
     def money(value):

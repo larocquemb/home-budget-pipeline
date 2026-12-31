@@ -1705,9 +1705,13 @@ def item_metadata_line(line: str) -> bool:
 
 
 def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[ScannedItem]:
+    from .merchant_profiles import normalize as normalize_profile
+    _, profile = normalize_profile(text)
     from .quantity_blocks import normalize as normalize_quantities
     text, _ = normalize_quantities(text)
     issues = issues if issues is not None else []
+    if profile and profile['unresolved']:
+        issues.append('unresolved_profile_adjustment')
     items: List[ScannedItem] = []
     adjustment_target = None
     raw_lines = text.splitlines()
