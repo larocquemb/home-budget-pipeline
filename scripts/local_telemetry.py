@@ -58,7 +58,7 @@ def prepare() -> None:
     update_settings(state / 'agent.env', environment)
     validation_environment = os.environ.copy()
     validation_environment.update(environment)
-    subprocess.run([alloy, 'validate', str(ROOT / 'deploy/local-telemetry/config.alloy')],
+    subprocess.run([alloy, 'validate', '--stability.level=experimental', str(ROOT / 'deploy/local-telemetry/config.alloy')],
                    env=validation_environment, check=True)
     update_settings(ROOT / '.env.dev', {
         'HOME_BUDGET_TELEMETRY_ENABLED': 'true',
@@ -75,6 +75,12 @@ def prepare() -> None:
 if __name__ == '__main__':
     action = sys.argv[1] if len(sys.argv) > 1 else ''
     try:
+        if action == 'resume':
+            if not (ROOT / '.local-services/telemetry/agent.env').is_file():
+                raise RuntimeError('Configure telemetry first: make dev-telemetry-start')
+            # Restore the retained agent without changing application settings
+            # or interrupting receipt deliveries already in progress.
+            sys.argv[1] = 'start'
         if action in {'start', 'restart'}:
             prepare()
         elif action == 'stop':

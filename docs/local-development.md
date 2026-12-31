@@ -658,6 +658,13 @@ after failure. `make dev-telemetry-restart` reloads settings and copies renewed
 certificates. `make dev-telemetry-stop` disables Alloy startup and turns off
 application telemetry; the worker and collector continue processing.
 
+If only the agent was removed or stopped while application telemetry remains
+enabled, `make dev-telemetry-resume` restores Alloy using its retained configuration
+and certificates without restarting receipt workers or changing `.env.dev`.
+Foreground Ledger commands share a `ledger.command` trace across their start,
+batch events and completion/failure logs. The command span is exported after it
+ends; telemetry disabled or exporter outages do not block receipt processing.
+
 In [Grafana Explore](https://grafana.idc.brownrook.net/explore), choose **loki**,
 set the time range to **Last 1 hour**, and run:
 

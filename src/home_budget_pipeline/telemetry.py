@@ -43,6 +43,7 @@ _receipt_session: ContextVar["ReceiptTrace | None"] = ContextVar(
 )
 _configure_lock = Lock()
 _configured_pid: int | None = None
+_command_active: ContextVar[bool] = ContextVar("telemetry_command_active", default=False)
 _configuration_failed_pid: int | None = None
 _tracer: Any = None
 _meter_provider: Any = None
@@ -244,6 +245,10 @@ def configure_telemetry() -> bool:
 
 def shutdown_telemetry(timeout_millis: int = 5000) -> None:
     """Best-effort flush for normal process shutdown."""
+    # Handlers can request shutdown before the foreground command span ends.
+    # The command owner must export that final span before closing providers.
+    if _command_active.get():
+        return
     for provider in (_tracer_provider, _meter_provider):
         if provider is None:
             continue
@@ -279,6 +284,19 @@ def extract_trace_context(carrier: Mapping[str, str]) -> Any:
         return propagate.extract(dict(carrier))
     except Exception:
         return None
+
+
+@contextmanager
+def command_trace(operation: str) -> Iterator[None]:
+    """Own foreground tracing through the final log and exporter flush."""
+    configure_telemetry()
+    token = _command_active.set(True)
+    try:
+        with span("ledger.command", {"ledger.operation": operation}):
+            yield
+    finally:
+        _command_active.reset(token)
+        shutdown_telemetry()
 
 
 @contextmanager

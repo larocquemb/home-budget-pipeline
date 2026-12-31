@@ -229,7 +229,9 @@ dev-receipts-status:
 dev-receipts-logs:
 	@$(PYTHON) scripts/receipt_services.py logs
 
-.PHONY: dev-telemetry-start dev-telemetry-stop dev-telemetry-restart dev-telemetry-status dev-telemetry-logs
+.PHONY: dev-telemetry-start dev-telemetry-resume dev-telemetry-stop dev-telemetry-restart dev-telemetry-status dev-telemetry-logs
+dev-telemetry-resume:
+	@$(PYTHON) scripts/local_telemetry.py resume
 dev-telemetry-start:
 	@$(PYTHON) scripts/local_telemetry.py start
 dev-telemetry-stop:
