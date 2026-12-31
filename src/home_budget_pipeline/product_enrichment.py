@@ -14,10 +14,10 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Optional
 
-from .receipts.item_codes import item_identity, matching_item_name, valid_gtin
+from .receipts.item_codes import SEGMENTED_STOCK_CODE, item_identity, matching_item_name, valid_gtin
 
 LOG = logging.getLogger(__name__)
-SCORING_VERSION = 'receipt-evidence-v6'
+SCORING_VERSION = 'receipt-evidence-v7'
 
 RETAILER_DOMAINS = {
     "costco": "costco.ca",
@@ -329,10 +329,11 @@ def candidate_evidence(item_name: str, domain: str, title: str, url: str, snippe
     if any(e["kind"] == "unmatched" for e in evidence):
         score = min(score, .84)
     code = identity['product_code']
-    exact_code = bool(code and code in source_words)
-    # A warehouse code needs corroborating product-name evidence. A different
+    source_stock_codes = set(re.findall(r'\b' + SEGMENTED_STOCK_CODE + r'\b', source_text))
+    exact_code = bool(code and (code in source_words or code in source_stock_codes))
+    # A retailer stock code needs corroborating product-name evidence. A different
     # explicitly advertised item code is a conflict, never a lexical match.
-    advertised_codes = set(re.findall(r"\b(?:item|sku)\s*(?:number|no\.?|#|:)\s*:?\s*(\d{3,8})\b", title, re.I))
+    advertised_codes = set(re.findall(r"\b(?:item|sku)\s*(?:number|no\.?|#|:)\s*:?\s*(" + SEGMENTED_STOCK_CODE + r"|\d{3,8})(?![\d-])\b", title, re.I))
     if exact_code and evidence and all(e['weight'] >= .85 for e in evidence):
         score = max(score, .95)
     is_gtin = valid_gtin(code) and not (domain=='costco.ca' and len(code)==8)

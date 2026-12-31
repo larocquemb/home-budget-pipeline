@@ -2,6 +2,42 @@
 import re
 from decimal import Decimal, InvalidOperation
 
+SEGMENTED_STOCK_CODE = r'\d{3}-\d{4}-\d'
+
+
+def segmented_product_code(item, receipt_text):
+    """Read a stock column only beside an exact product name and price.
+
+    OCR may retain a row inline or split stock/name/currency/amount into
+    successive lines. Never cross another product or a transaction/footer row.
+    Conflicting codes for an otherwise identical product remain unresolved.
+    """
+    from .stock_blocks import normalize
+
+    name = ' '.join(str(item.get('item_name') or '').casefold().split())
+    try:
+        amount = Decimal(str(item.get('line_total')))
+    except InvalidOperation:
+        return None
+    lines, _ = normalize((receipt_text or '').splitlines())
+    lines = [line.strip() for line in lines if line.strip()]
+    codes = set()
+    for index, line in enumerate(lines):
+        stock = re.fullmatch(r'(' + SEGMENTED_STOCK_CODE + r')(?:\s+(.+))?', line)
+        if not stock:
+            continue
+        product = stock[2]
+        if product is None and index + 1 < len(lines):
+            product = lines[index + 1]
+            if index + 2 < len(lines) and re.fullmatch(r'\$?\s*\d[\d,]*\.\d{2}', lines[index + 2]):
+                product += ' ' + lines[index + 2]
+        match = re.fullmatch(r'(.+?)\s+\$?(-?\d[\d,]*\.\d{2})\s*[A-Z]?', product or '', re.I)
+        if (match and not re.match(r'^(?:sub\s*total|total|tax|payment|balance)\b', match[1], re.I)
+                and ' '.join(match[1].casefold().split()) == name
+                and Decimal(match[2].replace(',', '')) == amount):
+            codes.add(stock[1])
+    return codes.pop() if len(codes) == 1 else None
+
 
 def valid_gtin(code):
     """Recognize complete printed EAN/UPC/GTIN values, retaining leading zeros."""
@@ -39,12 +75,18 @@ def item_identity(item, merchant, source_items=(), receipt_text=None):
     original = str(item.get('item_name') or '')
     result = {'product_code': None, 'receipt_item_name': original,
               'discount_for_product_code': None}
+    stock_prefix = re.fullmatch(r'\s*(' + SEGMENTED_STOCK_CODE + r')\s+(\S.*)', original)
+    if stock_prefix and re.search(r'[A-Za-z]{2}', stock_prefix[2]):
+        return {**result, 'product_code': stock_prefix[1], 'receipt_item_name': stock_prefix[2]}
     prefix = re.fullmatch(r'\s*(\d{8,14})\s+(\S.*)', original)
     if prefix and valid_gtin(prefix[1]) and not (len(prefix[1]) == 8 and re.search(r'\bcostco\b', merchant or '', re.I)):
         return {**result, 'product_code': prefix[1], 'receipt_item_name': prefix[2]}
     code = item.get('product_code')
-    if valid_gtin(code):
+    if valid_gtin(code) or (isinstance(code, str) and re.fullmatch(SEGMENTED_STOCK_CODE, code)):
         return {**result, 'product_code': code}
+    stock = segmented_product_code(item, receipt_text)
+    if stock:
+        return {**result, 'product_code': stock}
     adjacent = adjacent_product_code(item, receipt_text)
     if adjacent:
         return {**result, 'product_code': adjacent}
