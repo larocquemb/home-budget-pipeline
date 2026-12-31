@@ -260,7 +260,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "Each line is one worker process, joined to its actual Kubernetes pod name. Includes historical pre-rename pods. No per-pod OCR pass double counting.",
+      "description": "Each line is one worker process, joined to its actual Kubernetes pod name. Includes historical pre-rename pods. No per-pod OCR pass double counting. Pod metadata is restricted to the receipt-worker service, excluding inventory observers with similar pod names.",
       "targets": [
         {
           "refId": "A",
@@ -268,7 +268,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "sum by (worker_host,instance,job) (rate(brownrook_receipt_processed_total{environment=\"production\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * on (instance,job) group_left(k8s_pod_name) max by (instance,job,k8s_pod_name) (target_info{k8s_namespace_name=\"home-budget\",k8s_pod_name=~\"receipt-worker.*\"}) * 60",
+          "expr": "sum by (worker_host,instance,job) (rate(brownrook_receipt_processed_total{environment=\"production\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * on (instance,job) group_left(k8s_pod_name) max by (instance,job,k8s_pod_name) (target_info{job=\"home-budget-receipt-worker\",k8s_namespace_name=\"home-budget\",k8s_pod_name=~\"receipt-worker.*\"}) * 60",
           "legendFormat": "{{worker_host}} / {{k8s_pod_name}}",
           "range": true,
           "instant": false,
