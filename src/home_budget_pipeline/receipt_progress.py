@@ -218,4 +218,31 @@ def reconcile_queue_snapshot(result, now=None):
     else:
         result['batch_state'] = 'idle'
     result['completed_known'] = int('completed' in result)
+    return add_batch_elapsed(result, now)
+
+
+def add_batch_elapsed(result, now=None):
+    """Wall time includes publication, queueing, worker execution and persistence."""
+    now = now or datetime.now(timezone.utc)
+    for key in ('batch_elapsed_seconds', 'batch_elapsed_final', 'batch_completed_at'):
+        result.pop(key, None)
+    try:
+        started = datetime.fromisoformat(result['batch_started_at'])
+        if started.utcoffset() is None:
+            return result
+        total = result.get('total', 0)
+        completed = result.get('completed', 0)
+        final = bool(total and completed + result.get('failed', 0) == total
+                     and result.get('batch_persisted', 0) >= completed
+                     and not any(result.get(k, 0) for k in
+                                 ('waiting', 'running', 'unknown', 'publication_unconfirmed')))
+        end = datetime.fromisoformat(result['batch_last_observed_at']) if final else now
+        if end.utcoffset() is None or end < started:
+            return result
+        result.update(batch_elapsed_seconds=(end-started).total_seconds(),
+                      batch_elapsed_final=int(final))
+        if final:
+            result['batch_completed_at'] = end.isoformat()
+    except (KeyError, TypeError, ValueError):
+        pass
     return result
