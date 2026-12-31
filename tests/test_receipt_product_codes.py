@@ -101,6 +101,8 @@ def test_generic_barcode_survives_display_and_uses_bass_pro_product_pages():
     evidence=candidate_evidence(code+' Example Widget','basspro.com','Example Widget SKU: 123456','https://www.basspro.com/p/example-widget')
     assert evidence['confidence']>=.9 and not evidence['product_code_conflict']
     assert candidate_evidence(code+' Example Widget','basspro.com','Example Widget','https://www.basspro.com/l/widgets')['confidence']==0
+    conflict=candidate_evidence(code+' Example Widget','basspro.com','Example Widget UPC:4006381333931','https://www.basspro.com/p/example-widget')
+    assert conflict['confidence']==0 and conflict['product_code_conflict']
 
 
 def test_api_recovers_adjacent_barcode_without_renaming_reviewed_item():

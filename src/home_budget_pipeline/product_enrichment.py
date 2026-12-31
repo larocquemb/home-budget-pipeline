@@ -231,6 +231,11 @@ def candidate_evidence(item_name: str, domain: str, title: str, url: str, snippe
         return {"confidence": 0.0, "product_page": product_page,
                 "reason": "discount_adjustment", "tokens": [], **identity}
     barcode = BARCODE_RE.search(item_name or "")
+    advertised_gtins = {value.zfill(14) for value in re.findall(
+        r'\b(?:upc|ean|gtin|barcode)\s*(?:number|no\.?|#|:)?\s*(\d{8,14})\b', title, re.I) if valid_gtin(value)}
+    if valid_gtin(identity['product_code']) and advertised_gtins and identity['product_code'].zfill(14) not in advertised_gtins:
+        return {'confidence':0.0,'product_page':product_page,'reason':'conflicting_barcode',
+                'tokens':[],'product_code':identity['product_code'],'product_code_conflict':True}
     if barcode and (not identity['product_code'] or valid_gtin(identity['product_code'])) and (
             barcode.group(0) in source_words or (valid_gtin(barcode.group(0)) and any(
                 valid_gtin(word) and word.zfill(14)==barcode.group(0).zfill(14) for word in source_words))):
