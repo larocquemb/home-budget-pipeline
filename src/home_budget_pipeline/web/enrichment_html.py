@@ -19,6 +19,7 @@ async function pollEnrichment(button,url){
     row.querySelector('.enrichment-result').innerHTML=item.enrichment_html;
   }
   const stats=result.result?.stats||{};
+  document.dispatchEvent(new Event('receipt-details-changed'));
   enrichStatus.textContent=result.status==='failed'?'Enrichment failed. You can retry.':
     'Finished: '+(stats.accepted||0)+' accepted, '+(stats.review||0)+' need review.';
   delete button.dataset.requestId;for(const b of enrichButtons)b.disabled=false;

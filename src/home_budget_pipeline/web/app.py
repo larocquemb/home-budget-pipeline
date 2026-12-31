@@ -732,7 +732,7 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{esc(item.get('category_group_name'))}</td>
 <td class="num">{money(item.get('line_total'))}</td>
 <td class="num">{budget_amount(item)}</td>
-<td>{esc(item.get('category_source'))}</td>
+<td data-category-source>{esc(item.get('category_source'))}</td>
 <td>{esc(item.get('category_confidence'))}</td>
 </tr>""")
     detail += "<h2>Line items</h2>" + budget_explanation() + category_toolbar() + """<table><thead><tr>

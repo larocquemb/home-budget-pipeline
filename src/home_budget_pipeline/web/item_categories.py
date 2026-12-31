@@ -49,10 +49,12 @@ async function saveItemCategories(forms){
       form.dataset.previousCategory=JSON.stringify(saved.category);
       form.querySelector('[role="status"]').textContent='Category set for this item.';
       const group=form.closest('td')?.nextElementSibling;
-      if(group){group.textContent=saved.category_group_name||'';
-        const source=group.nextElementSibling?.nextElementSibling;if(source)source.textContent='manual';}
+      if(group)group.textContent=saved.category_group_name||'';
+      const source=form.closest('tr')?.querySelector('[data-category-source]');
+      if(source)source.textContent='manual';
     }
     if(categoryBatchStatus)categoryBatchStatus.textContent='Saved '+result.affected_items+' item(s).';
+    document.dispatchEvent(new Event('receipt-details-changed'));
   }catch(error){
     for(const form of forms)form.querySelector('[role="status"]').textContent=error.message;
     if(categoryBatchStatus)categoryBatchStatus.textContent='Nothing saved. '+error.message;

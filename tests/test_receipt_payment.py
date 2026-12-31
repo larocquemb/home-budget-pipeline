@@ -104,3 +104,10 @@ def test_debit_mask_after_bounded_tender_amount_is_payment_evidence():
     for text in ['Member Card\n12.34\n********4321','Debit Card\nMember rewards\n********4321',
                  'Debit Card\n12.34\nProduct description\n********4321','Debit Card\n12.34\n********43ZI']:
         assert extract_payment_provenance(text).card_last4 is None
+
+
+def test_split_card_number_label_keeps_mask_tail_without_unrelated_number_borrowing():
+    for label in ['CARD NUMBER:','CARD No.','Account number:']:
+        assert extract_payment_provenance(label+'\n********4321').card_last4=='4321'
+        assert extract_payment_provenance(label+'\nMember details\n********4321').card_last4 is None
+    assert extract_payment_provenance('Member card number:\n********4321').card_last4 is None

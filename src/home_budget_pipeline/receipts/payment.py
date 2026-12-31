@@ -113,7 +113,7 @@ def card_last4_evidence(text: str) -> list[dict]:
             for prior in range(index-1,max(-1,index-3),-1):
                 if prior==index-2 and not re.fullmatch(r'\s*\$?\d+[.,]\d{2}\s*',lines[index-1]):
                     continue
-                if re.fullmatch(r'\s*(?:chip|contactless|tap|card|account|visa|master\s*card|amex|(?:debit|credit)(?:\s+card)?)\s*[:#]?\s*(?:\$?\d+[.,]\d{2})?\s*',lines[prior],re.I):
+                if re.fullmatch(r'\s*(?:chip|contactless|tap|card(?:\s+(?:number|no\.?))?|account(?:\s+(?:number|no\.?))?|visa|master\s*card|amex|(?:debit|credit)(?:\s+card)?)\s*[:#]?\s*(?:\$?\d+[.,]\d{2})?\s*',lines[prior],re.I):
                     readings.append({'value':mask[1],'line_numbers':list(range(prior+1,index+2))})
                     break
     return readings
