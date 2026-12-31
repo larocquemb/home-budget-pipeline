@@ -1,5 +1,6 @@
 """Receipt allocation review controls, kept separate from product/category acceptance."""
 from .render import esc, money
+from ..receipts.allocation import money as amount
 
 
 def allocation_html(state, sha):
@@ -10,6 +11,16 @@ def allocation_html(state, sha):
     result += (f'<p>Items: {money(check["item_total"])} · Allocation subtotal: {money(check["subtotal"])}'
                f' · Item difference: {money(check["item_difference"])}'
                f' · Receipt difference: {money(check["header_difference"])}</p>')
+    tax_values = [expense.get(key) for key in ('receipt_gst', 'receipt_pst')]
+    tax = sum(amount(value) for value in tax_values) if all(value is not None for value in tax_values) else None
+    breakdown = [('Subtotal', expense.get('receipt_item_subtotal')), ('Tax', tax)]
+    for key, title in [('receipt_tip', 'Tip'), ('receipt_service_fee', 'Service fee'),
+                       ('receipt_recycling_fee', 'Recycling fee'), ('receipt_service_fee_tax', 'Fee tax'),
+                       ('receipt_discount_total', 'Receipt discount')]:
+        if expense.get(key) is not None and amount(expense[key]) != 0:
+            breakdown.append((title, expense[key]))
+    breakdown.append(('Receipt total', expense.get('expense_total')))
+    result += '<p class="receipt-total-breakdown">' + ' · '.join(title + ': ' + (money(value) if value is not None else '—') for title, value in breakdown) + '</p>'
     if check['reasons']:
         result += '<p role="status">' + esc(', '.join(check['reasons']).replace('_', ' ')) + '</p>'
     result += ('<details><summary>Correct allocations against the original receipt</summary>'

@@ -825,7 +825,7 @@ def receipt_page(
 <div><strong>Store</strong><br>{esc(evidence.get('store') or expense.get('store'))}</div>
 <div><strong>Address</strong><br>{esc(evidence.get('store_address') or expense.get('store_address'))}</div>
 <div><strong>Phone</strong><br>{esc(evidence.get('store_phone') or expense.get('store_phone'))}</div>
-<div><strong>Tax registration (RT)</strong><br>{esc(evidence.get('tax_registration_number') or expense.get('tax_registration_number'))}</div>
+<div><strong>GST/HST registration</strong><br>{esc(evidence.get('tax_registration_number') or expense.get('tax_registration_number'))}</div>
 <div><strong>Date/time</strong><br><span class="datetime">{esc(receipt_date)}</span><small>{esc(receipt_date_note(evidence)) if not (duplicate or deleted) else ""}</small></div>
 <div><strong>Total</strong><br>{money(total)}</div>
 <div><strong>Status</strong><br>{_receipt_status_html(receipt)}{process_control}{progress_note}</div>

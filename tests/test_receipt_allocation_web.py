@@ -86,3 +86,18 @@ def test_allocation_form_escapes_names_and_shows_unreconciled_items():
     assert 'Needs allocation review' in html
     assert 'name="expense_total"' not in html
     assert 'name="reason"' in html and 'data-version=' in html
+
+
+def test_allocation_summary_explains_tax_and_other_receipt_adjustments():
+    state={'version':'b'*64,'snapshot':{'expense':{'receipt_item_subtotal':'10.00',
+        'receipt_gst':'0.50','receipt_pst':'0.70','receipt_tip':'1.00',
+        'receipt_discount_total':'0.25','expense_total':'11.95'},'items':[]},
+        'assessment':{'reconciled':True,'item_total':'10.00','subtotal':'10.00',
+            'item_difference':'0.00','header_difference':'0.00','reasons':[]}}
+    html=allocation_html(state,'a'*64)
+    summary=html.split('class="receipt-total-breakdown">')[1].split('</p>')[0]
+    assert summary=='Subtotal: $10.00 · Tax: $1.20 · Tip: $1.00 · Receipt discount: $0.25 · Receipt total: $11.95'
+    state['snapshot']['expense']['receipt_gst']=None
+    html=allocation_html(state,'a'*64)
+    summary=html.split('class="receipt-total-breakdown">')[1].split('</p>')[0]
+    assert 'Tax: —' in summary

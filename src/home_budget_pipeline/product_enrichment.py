@@ -14,10 +14,10 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Optional
 
-from .receipts.item_codes import item_identity, matching_item_name, valid_gtin
+from .receipts.item_codes import SEGMENTED_STOCK_CODE, item_identity, matching_item_name, valid_gtin
 
 LOG = logging.getLogger(__name__)
-SCORING_VERSION = 'receipt-evidence-v6'
+SCORING_VERSION = 'receipt-evidence-v7'
 
 RETAILER_DOMAINS = {
     "costco": "costco.ca",
@@ -68,6 +68,8 @@ def product_query(item_name: str, merchant: str) -> Optional[str]:
     identity = item_identity({'item_name': item_name}, merchant)
     if identity['discount_for_product_code']:
         return None
+    if domain == 'canadiantire.ca' and re.fullmatch(SEGMENTED_STOCK_CODE, identity['product_code'] or ''):
+        return f'site:{domain} "{identity["product_code"]}"'
     if valid_gtin(identity['product_code']) and not (domain=='costco.ca' and len(identity['product_code'])==8):
         return f'site:{domain} "{identity["product_code"]}"'
     if identity['product_code']:
@@ -329,14 +331,23 @@ def candidate_evidence(item_name: str, domain: str, title: str, url: str, snippe
     if any(e["kind"] == "unmatched" for e in evidence):
         score = min(score, .84)
     code = identity['product_code']
-    exact_code = bool(code and code in source_words)
-    # A warehouse code needs corroborating product-name evidence. A different
+    source_stock_codes = set(re.findall(r'\b' + SEGMENTED_STOCK_CODE + r'\b', source_text))
+    # Canadian Tire PDP URLs use the seven-digit stock body, while printed
+    # receipts retain separators and a final digit. Match only the bounded
+    # product-path identifier, never a search-query value or unrelated number.
+    stock_body = code.replace('-', '')[:-1] if code and re.fullmatch(SEGMENTED_STOCK_CODE, code) else None
+    page_stock_codes = set(re.findall(r'-(\d{7})p(?:\.\d{7})?\.html$', path)) if domain == 'canadiantire.ca' else set()
+    exact_code = bool(code and (code in source_words or code in source_stock_codes
+                               or stock_body in page_stock_codes))
+    # A retailer stock code needs corroborating product-name evidence. A different
     # explicitly advertised item code is a conflict, never a lexical match.
-    advertised_codes = set(re.findall(r"\b(?:item|sku)\s*(?:number|no\.?|#|:)\s*:?\s*(\d{3,8})\b", title, re.I))
+    advertised_codes = set(re.findall(r"\b(?:item|sku)\s*(?:number|no\.?|#|:)\s*:?\s*(" + SEGMENTED_STOCK_CODE + r"|\d{3,8})(?![\d-])\b", title, re.I))
     if exact_code and evidence and all(e['weight'] >= .85 for e in evidence):
         score = max(score, .95)
     is_gtin = valid_gtin(code) and not (domain=='costco.ca' and len(code)==8)
-    code_conflict = bool(code and not is_gtin and advertised_codes and code not in advertised_codes)
+    code_conflict = bool(code and not is_gtin and (
+        (advertised_codes and code not in advertised_codes)
+        or (stock_body and page_stock_codes and stock_body not in page_stock_codes)))
     if code_conflict:
         score = 0.0
     if not product_page:

@@ -116,3 +116,89 @@ def test_api_recovers_adjacent_barcode_without_renaming_reviewed_item():
     item=Service().expense_detail(1)['items'][0]
     assert item['product_code']=='4006381333931'
     assert item['item_name']=='Example Widget' and item['budget_category']=='Gifts'
+
+
+@pytest.mark.parametrize('text', [
+    '123-4567-8 Example Widget $12.34',
+    '123-4567-8\nExample Widget 12.34',
+    '123-4567-8\nExample Widget\n12.34',
+    '123-4567-8\nExample Widget\n$\n12.34',
+    '123-4567-8\nExample Widget\n分8\n12.34',
+])
+def test_segmented_stock_columns_require_exact_name_and_printed_price(text):
+    from home_budget_pipeline.receipts.item_codes import matching_item_name
+    item={'item_name':'Example Widget','line_total':'12.34','budget_category':'Gifts'}
+    before=copy.deepcopy(item)
+    identity=item_identity(item,'Example shop',receipt_text=text)
+    assert identity['product_code']=='123-4567-8'
+    assert identity['receipt_item_name']=='Example Widget'
+    assert matching_item_name(item,'Example shop',receipt_text=text)=='123-4567-8 Example Widget'
+    assert item==before
+
+
+@pytest.mark.parametrize('text', [
+    '123-4567-8\nOther Widget\n12.34',
+    '123-4567-8\nExample Widget\n12.35',
+    '123-4567-8\nTransaction record\nExample Widget 12.34',
+    '123-4567-8\nExample Widget\nTotal\n12.34',
+    '123-4567-8 Example Widget 12.34\n987-6543-2 Example Widget 12.34',
+    '123-4567-8\nExample Widget\n111-2222-3\n12.34',
+    '2026-12-29\nExample Widget\n12.34',
+    '204-555-1234\nExample Widget\n12.34',
+    'Example Widget 12.34\n123-4567-8',
+])
+def test_segmented_stock_association_rejects_unmatched_ambiguous_or_footer_numbers(text):
+    assert item_identity({'item_name':'Example Widget','line_total':'12.34'},'Example',receipt_text=text)['product_code'] is None
+
+
+def test_multiple_segmented_products_keep_each_own_code():
+    text='123-4567-8\nExample Widget\n$\n12.34\n987-6543-2\nAnother Product\n5.67\nTOTAL\n18.01'
+    assert item_identity({'item_name':'Example Widget','line_total':'12.34'},'Example',receipt_text=text)['product_code']=='123-4567-8'
+    assert item_identity({'item_name':'Another Product','line_total':'5.67'},'Example',receipt_text=text)['product_code']=='987-6543-2'
+    assert item_identity({'item_name':'TOTAL','line_total':'18.01'},'Example',receipt_text=text)['product_code'] is None
+
+
+def test_segmented_stock_code_is_kept_in_search_and_conflicting_candidate_rejected():
+    name='123-4567-8 Example Widget'
+    assert product_query(name,'Canadian Tire')=='site:canadiantire.ca "123-4567-8"'
+    evidence=candidate_evidence(name,'canadiantire.ca','Example Widget Item #123-4567-8','https://www.canadiantire.ca/en/pdp/example-widget-1234567p.html')
+    assert evidence['product_code_matched'] and evidence['confidence']>=.95
+    conflict=candidate_evidence(name,'canadiantire.ca','Example Widget SKU:987-6543-2','https://www.canadiantire.ca/en/pdp/example-widget.html')
+    assert conflict['product_code_conflict'] and conflict['confidence']==0
+
+
+@pytest.mark.parametrize('suffix', ['1234567p.html', '1234567p.1234567.html'])
+def test_canadian_tire_product_path_correlates_stock_body_with_name_evidence(suffix):
+    evidence=candidate_evidence('123-4567-8 EXMPL WDGT','canadiantire.ca','Example Widget',
+                                'https://www.canadiantire.ca/en/pdp/example-widget-'+suffix)
+    assert evidence['product_code_matched'] and evidence['confidence']>=.95
+    unrelated=candidate_evidence('123-4567-8 Other Product','canadiantire.ca','Example Widget',
+                                 'https://www.canadiantire.ca/en/pdp/example-widget-'+suffix)
+    assert unrelated['confidence']==0
+
+
+def test_canadian_tire_path_code_conflict_and_query_injection_cannot_match():
+    name='123-4567-8 Example Widget'
+    conflict=candidate_evidence(name,'canadiantire.ca','Example Widget',
+        'https://www.canadiantire.ca/en/pdp/example-widget-9876543p.html?rq=123-4567-8')
+    assert conflict['product_code_conflict'] and conflict['confidence']==0
+    other=candidate_evidence(name,'walmart.ca','Example Widget',
+        'https://www.walmart.ca/en/ip/example-widget-1234567p.html')
+    assert not other['product_code_matched']
+    query=candidate_evidence(name,'canadiantire.ca','Example Widget',
+        'https://www.canadiantire.ca/en/pdp/example-widget.html?rq=123-4567-8')
+    assert not query['product_code_matched']
+
+
+def test_api_recovers_segmented_stock_code_without_changing_item_or_category():
+    stored={'expense_item_id':1,'item_name':'Example Widget','line_total':'12.34','budget_category':'Gifts'}
+    class Service(LedgerQueryService):
+        def _fetch(self,sql,params=()):
+            if 'analytics_expenses a' in sql:
+                return ({'expense_pk':1,'store_name':'Example shop','source_text':'123-4567-8\nExample Widget\n12.34'},)
+            if 'analytics_expense_items a' in sql:return (stored,)
+            return ()
+    item=Service().expense_detail(1)['items'][0]
+    assert item['product_code']=='123-4567-8'
+    assert item['item_name']=='Example Widget' and item['budget_category']=='Gifts'
+    assert 'product_code' not in stored
