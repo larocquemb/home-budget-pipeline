@@ -1,4 +1,13 @@
 PYTHON ?= .venv/bin/python
+.PHONY: ocr-gpu-build ocr-gpu-up ocr-gpu-down ocr-gpu-logs ocr-gpu-status ocr-gpu-prepare ocr-gpu-check ocr-gpu-dev ocr-gpu-prod
+ocr-gpu-build ocr-gpu-up ocr-gpu-down ocr-gpu-logs ocr-gpu-status:
+	@bash scripts/paddle_gpu_service.sh $(patsubst ocr-gpu-%,%,$@)
+
+ocr-gpu-prepare ocr-gpu-check ocr-gpu-dev ocr-gpu-prod:
+	@$(PYTHON) scripts/configure_paddle_remote.py $(patsubst ocr-gpu-%,%,$@)
+
+PADDLE_SOURCE ?= $(HOME)/Developer/Paddle-3.4.0
+PADDLE_BUILD_JOBS ?= 2
 LEDGER ?= .venv/bin/ledger
 MKDOCS ?= .venv/bin/mkdocs
 RECEIPT_TEST_ROOT ?= .receipt-test
@@ -342,11 +351,31 @@ dev-progress-status:
 production-db-rebuild:
 	$(PYTHON) scripts/production_rebuild.py
 
+.PHONY: paddle-macos-wheel
+paddle-macos-wheel:
+	@test "$$(uname -s)" = Darwin && test "$$(uname -m)" = arm64 || (echo "This target requires native Apple Silicon macOS" >&2; exit 2)
+	@test "$$(git -C "$(PADDLE_SOURCE)" describe --tags --exact-match)" = v3.4.0 || (echo "PADDLE_SOURCE must be checked out at v3.4.0" >&2; exit 2)
+	@mkdir -p .validation/paddle-wheels
+	cd "$(PADDLE_SOURCE)" && \
+	  env WITH_ARM=ON WITH_GPU=OFF WITH_MKL=OFF WITH_TESTING=OFF \
+	  WITH_CPP_TEST=OFF WITH_DISTRIBUTE=OFF WITH_PYTHON=ON \
+	  PYTHON_EXECUTABLE="$(abspath $(PYTHON))" PY_VERSION=3.12 \
+	  PADDLE_VERSION=3.4.0 MAX_JOBS="$(PADDLE_BUILD_JOBS)" \
+	  "$(abspath $(PYTHON))" setup.py bdist_wheel \
+	    --dist-dir "$(abspath .validation/paddle-wheels)"
+
 .PHONY: test-paddle-runtime
 test-paddle-runtime:
 	$(PYTHON) -m home_budget_pipeline.receipts.ocr_smoke
 
 .PHONY: monitoring-receipt-progress-check monitoring-receipt-progress-apply
+.PHONY: monitoring-receipt-performance-check monitoring-receipt-performance-apply
+monitoring-receipt-performance-check:
+	@$(MONITORING_GITOPS) check --tags monitoring_receipt_performance_dashboards
+
+monitoring-receipt-performance-apply:
+	@$(MONITORING_GITOPS) apply --tags monitoring_receipt_performance_dashboards
+
 monitoring-receipt-progress-check:
 	@$(MONITORING_GITOPS) check --tags monitoring_receipt_progress_dashboard
 

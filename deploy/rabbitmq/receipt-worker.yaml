@@ -66,9 +66,22 @@ spec:
                   key: HOME_BUDGET_OCR_CACHE
             - name: HOME_BUDGET_PADDLE_OCR
               value: "true"
+            - name: HOME_BUDGET_OCR_THREADS
+              value: "2"
+            - name: OMP_NUM_THREADS
+              value: "1"
+            - name: OMP_THREAD_LIMIT
+              value: "2"
+            - name: OPENBLAS_NUM_THREADS
+              value: "1"
+            - name: MKL_NUM_THREADS
+              value: "1"
             - name: OCR_ARTIFACT_URI_PREFIX
               value: pvc://home-budget/receipts/derived/ocr-cache
           envFrom:
+            - secretRef:
+                name: paddle-remote
+                optional: true
             - configMapRef:
                 name: ocr-artifact-storage
                 optional: true
@@ -77,11 +90,11 @@ spec:
                 optional: true
           resources:
             requests:
-              cpu: "1"
-              # Reserve the full memory limit so two workers cannot fit Longbow.
+              cpu: "2"
+              # Six Arsene workers reserve 48 GiB, leaving host capacity for services.
               memory: 8Gi
             limits:
-              cpu: "6"
+              cpu: "4"
               memory: 8Gi
           volumeMounts:
             - name: receipt-data

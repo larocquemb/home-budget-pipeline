@@ -171,6 +171,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Publish the versioned OCR base first. Separate workflow runs can race
+      # application builds when a new Tesseract tag does not exist yet.
+      - name: Build and push versioned OCR base
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.ocr-base
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/larocquemb/home-budget-ocr-base:rhel9.6-tesseract5.5.6
+          cache-from: type=gha,scope=ocr-base
+          cache-to: type=gha,mode=max,scope=ocr-base
+
       - name: Build and push amd64 image
         uses: docker/build-push-action@v7
         with:

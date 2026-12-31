@@ -527,7 +527,7 @@ def test_monitoring_role_completes_receipt_metrics_observability():
     )[0]["expr"]
     assert "[$__range]" in _v2_panel_targets(receipt_count)[0]["expr"]
     receipt_throughput = panels_by_title["Receipt throughput (receipts/minute)"]
-    assert receipt_throughput["vizConfig"]["spec"]["fieldConfig"]["defaults"]["unit"] == "short"
+    assert receipt_throughput["vizConfig"]["spec"]["fieldConfig"]["defaults"]["unit"] == "suffix: receipts/min"
     assert _v2_panel_targets(receipt_throughput)[0]["expr"].endswith("* 60")
 
     ocr_dashboard_text = (
@@ -555,12 +555,12 @@ def test_monitoring_role_completes_receipt_metrics_observability():
     ocr_dashboard_panels = _v2_dashboard_panels(ocr_dashboard)
     assert ocr_dashboard["metadata"]["name"] == "home-budget-ocr-performance"
     assert ocr_dashboard_spec["title"] == "Home Budget OCR Performance"
-    assert len(ocr_dashboard_panels) == 8
+    assert len(ocr_dashboard_panels) == 14
     assert {
         variable["spec"]["name"] for variable in ocr_dashboard_spec["variables"]
     } == {
         "environment", "service", "worker_host", "engine", "dpi", "psm",
-        "variant", "status",
+        "variant", "status", "search_policy",
     }
     assert any(
         target.get("exemplar") is True

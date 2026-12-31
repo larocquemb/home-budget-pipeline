@@ -25,7 +25,7 @@ def test_paddle_run_records_actual_acceleration_setting():
 
 
 @pytest.mark.parametrize('system,machine,enabled',[
-    ('Linux','x86_64',True),('Darwin','arm64',False),('Linux','aarch64',False),
+    ('Linux','x86_64',False),('Darwin','arm64',False),('Linux','aarch64',False),
 ])
 def test_acceleration_policy_matches_supported_runtime(monkeypatch,system,machine,enabled):
     monkeypatch.setattr(ingest.platform,'system',lambda:system)
@@ -33,12 +33,14 @@ def test_acceleration_policy_matches_supported_runtime(monkeypatch,system,machin
     assert ingest.paddle_mkldnn_enabled() is enabled
 
 
-def test_dependency_pin_keeps_compatible_linux_cpu_wheel():
+def test_dependency_pins_match_across_development_and_production():
     import tomllib
     from pathlib import Path
     from packaging.requirements import Requirement
     requirements=tomllib.loads(Path('pyproject.toml').read_text())['project']['optional-dependencies']['paddle']
-    for system,machine,version in [('Linux','x86_64','3.2.2'),('Darwin','arm64','3.3.1')]:
-        active=[r for value in requirements if (r:=Requirement(value)).name=='paddlepaddle'
-                and r.marker.evaluate({'platform_system':system,'platform_machine':machine})]
-        assert len(active)==1 and str(active[0].specifier)=='=='+version
+    for system,machine in [('Linux','x86_64'),('Darwin','arm64'),('Linux','aarch64')]:
+        active={r.name:r for value in requirements if (r:=Requirement(value)).marker is None
+                or r.marker.evaluate({'platform_system':system,'platform_machine':machine})}
+        assert str(active['paddlepaddle'].specifier)=='==3.4.0'
+        assert str(active['paddleocr'].specifier)=='==3.8.0'
+        assert str(active['paddlex'].specifier)=='==3.8.0'

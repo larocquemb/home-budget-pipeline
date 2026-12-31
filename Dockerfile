@@ -1,4 +1,4 @@
-ARG OCR_BASE_IMAGE=ghcr.io/larocquemb/home-budget-ocr-base:rhel10.2
+ARG OCR_BASE_IMAGE=ghcr.io/larocquemb/home-budget-ocr-base:rhel9.6-tesseract5.5.6
 
 FROM ${OCR_BASE_IMAGE}
 
@@ -20,6 +20,11 @@ RUN microdnf install -y libgomp mesa-libGL \
     && microdnf clean all
 
 COPY pyproject.toml README.md ./
+
+# The 3.4.0 CPU wheels are published on Paddle's own index, not PyPI.
+# Install the matching Python 3.12 Linux wheel before resolving project extras.
+RUN python -m pip install --no-cache-dir \
+    "https://paddle-whl.cdn.bcebos.com/stable/cpu/paddlepaddle/paddlepaddle-3.4.0-cp312-cp312-linux_$(uname -m).whl"
 
 # Install third-party dependencies before copying application source so this
 # expensive layer remains cached for source-only changes. The temporary package

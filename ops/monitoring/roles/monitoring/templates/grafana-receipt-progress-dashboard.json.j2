@@ -364,7 +364,7 @@
         "kind": "Panel",
         "spec": {
           "id": 30,
-          "title": "Latest batch \u2014 results saved",
+          "title": "Latest batch — results saved",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -450,7 +450,7 @@
         "kind": "Panel",
         "spec": {
           "id": 31,
-          "title": "Latest batch \u2014 outcomes",
+          "title": "Latest batch — outcomes",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -470,7 +470,7 @@
                         "expr": "last_over_time({environment=~\"${environment:regex}\", app=\"receipt-progress\"} | json event=\"event\", failed=\"failed\" | event=\"receipt_progress_snapshot\" | unwrap failed | __error__=\"\" [45s])",
                         "queryType": "instant",
                         "editorMode": "code",
-                        "legendFormat": "Failed requests \u2014 latest batch"
+                        "legendFormat": "Failed requests — latest batch"
                       }
                     },
                     "refId": "A",
@@ -554,7 +554,7 @@
                     "properties": [
                       {
                         "id": "displayName",
-                        "value": "Failed requests \u2014 latest batch"
+                        "value": "Failed requests — latest batch"
                       }
                     ]
                   },
@@ -581,7 +581,7 @@
         "kind": "Panel",
         "spec": {
           "id": 32,
-          "title": "Broker queues \u2014 all batches",
+          "title": "Broker queues — all batches",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -786,7 +786,7 @@
         "kind": "Panel",
         "spec": {
           "id": 33,
-          "title": "All batches \u2014 retained errors",
+          "title": "All batches — retained errors",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -950,7 +950,7 @@
         "kind": "Panel",
         "spec": {
           "id": 34,
-          "title": "All batches \u2014 database receipts",
+          "title": "All batches — database receipts",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1018,6 +1018,73 @@
           },
           "description": "All recorded database receipt identities, across every batch. This is inventory, not latest-batch progress."
         }
+      },
+      "panel-35": {
+        "kind": "Panel",
+        "spec": {
+          "id": 35,
+          "title": "Worker completions (receipts/minute)",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_prometheus_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(rate(brownrook_receipt_processed_total{environment=~\"${environment:regex}\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * 60",
+                        "editorMode": "code",
+                        "instant": true,
+                        "range": false,
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "suffix: receipts/min",
+                  "decimals": 2,
+                  "min": 0,
+                  "noValue": "No timing data yet"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Successful worker computations across this environment, all batches. Batch results saved below is the distinct persistence count."
+        }
       }
     },
     "layout": {
@@ -1027,7 +1094,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Latest recorded work \u2014 OCR cache",
+              "title": "Latest recorded work — OCR cache",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
@@ -1097,6 +1164,19 @@
                           "name": "panel-4"
                         }
                       }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 9,
+                        "width": 24,
+                        "height": 4,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-35"
+                        }
+                      }
                     }
                   ]
                 }
@@ -1106,7 +1186,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Latest batch \u2014 persistence and outcomes",
+              "title": "Latest batch — persistence and outcomes",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
@@ -1146,7 +1226,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "All batches \u2014 inventory and retained errors",
+              "title": "All batches — inventory and retained errors",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",

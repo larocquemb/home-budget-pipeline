@@ -33,7 +33,7 @@
       }
     ],
     "cursorSync": "Crosshair",
-    "description": "KAN-88 OCR pass throughput, outcomes, selected configurations, and latency percentiles. Execution host selects the processing machine: m4pro for local development, arsene for K3s. Other hosts remain available. Select All deliberately to compare hosts.",
+    "description": "KAN-88 OCR pass throughput, outcomes, selected configurations, and latency percentiles. Execution host selects the processing machine: m4pro for local development, arsene for K3s. Other hosts remain available. Select All deliberately to compare hosts. Per-receipt phase averages identify CPU OCR versus preparation/validation/coordination costs. Older unlabelled OCR metrics remain visible with OCR policy=All; explicit policy filtering applies to instrumented observations. Worker completions/minute is distinct from OCR passes/second and batch persistence.",
     "editable": false,
     "elements": {
       "panel-1": {
@@ -58,7 +58,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(brownrook_receipt_ocr_pass_completed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])) or vector(0)",
+                        "expr": "sum(rate(brownrook_receipt_ocr_pass_completed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])) or vector(0)",
                         "instant": true,
                         "range": false
                       }
@@ -204,7 +204,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(brownrook_receipt_ocr_pass_selected_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])) or vector(0)",
+                        "expr": "sum(rate(brownrook_receipt_ocr_pass_selected_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])) or vector(0)",
                         "instant": true,
                         "range": false
                       }
@@ -268,7 +268,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.95, sum by (le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])))",
                         "instant": true,
                         "range": false
                       }
@@ -333,7 +333,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "sum by (worker_host, engine, status) (rate(brownrook_receipt_ocr_pass_completed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval]))",
+                        "expr": "sum by (worker_host, engine, status) (rate(brownrook_receipt_ocr_pass_completed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval]))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -398,7 +398,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "histogram_quantile(0.50, sum by (worker_host, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.50, sum by (worker_host, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -421,7 +421,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "histogram_quantile(0.95, sum by (worker_host, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (worker_host, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -486,7 +486,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "sum by (worker_host, engine, dpi, psm, variant) (rate(brownrook_receipt_ocr_pass_selected_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval]))",
+                        "expr": "sum by (worker_host, engine, dpi, psm, variant) (rate(brownrook_receipt_ocr_pass_selected_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval]))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -551,7 +551,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "histogram_quantile(0.95, sum by (worker_host, engine, dpi, psm, variant, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (worker_host, engine, dpi, psm, variant, le) (rate(brownrook_receipt_ocr_pass_duration_seconds_bucket{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",engine=~\"${engine:regex}\",dpi=~\"${dpi:regex}\",psm=~\"${psm:regex}\",variant=~\"${variant:regex}\",status=~\"${status:regex}\",search_policy=~\"${search_policy:regex}\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -592,6 +592,604 @@
             }
           }
         }
+      },
+      "panel-9": {
+        "kind": "Panel",
+        "spec": {
+          "id": 9,
+          "title": "Worker completions (receipts/minute)",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_prometheus_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(rate(brownrook_receipt_processed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * 60",
+                        "editorMode": "code",
+                        "instant": true,
+                        "range": false,
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "suffix: receipts/min",
+                  "decimals": 2,
+                  "min": 0,
+                  "noValue": "No timing data yet"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Successful worker computations across the selected environment/host. Not OCR passes, distinct receipts, or collector commits. Independent of OCR engine/policy filters; use Receipt progress for unique batch persistence."
+        }
+      },
+      "panel-10": {
+        "kind": "Panel",
+        "spec": {
+          "id": 10,
+          "title": "Mean fresh receipt processing time",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"elapsed_seconds\" | unwrap phase_value | __error__=\"\" [$__range])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [$__range]))",
+                        "editorMode": "code",
+                        "queryType": "instant",
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "decimals": 2,
+                  "min": 0,
+                  "noValue": "No timing data yet"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Mean per completed fresh receipt in selected period. Includes field extraction and worker overhead; excludes broker waiting and collector commit. A fresh Ledger OCR run may reuse a shared GPU result."
+        }
+      },
+      "panel-11": {
+        "kind": "Panel",
+        "spec": {
+          "id": 11,
+          "title": "Mean Ledger-cache-hit processing time",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"true\" | json phase_value=\"elapsed_seconds\" | unwrap phase_value | __error__=\"\" [$__range])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"true\" | __error__=\"\" [$__range]))",
+                        "editorMode": "code",
+                        "queryType": "instant",
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "decimals": 2,
+                  "min": 0,
+                  "noValue": "No timing data yet"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Actual processing of Ledger cache hits only. Historical OCR cost is never replayed as current work."
+        }
+      },
+      "panel-12": {
+        "kind": "Panel",
+        "spec": {
+          "id": 12,
+          "title": "Tesseract share of fresh receipt time",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "100 * (sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.tesseract_recognition_seconds\" | unwrap phase_value | __error__=\"\" [$__range])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [$__range])) + sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.tesseract_layout_seconds\" | unwrap phase_value | __error__=\"\" [$__range])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [$__range]))) / (sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"elapsed_seconds\" | unwrap phase_value | __error__=\"\" [$__range])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [$__range])))",
+                        "editorMode": "code",
+                        "queryType": "instant",
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percent",
+                  "decimals": 2,
+                  "min": 0,
+                  "noValue": "No timing data yet"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Tesseract recognition plus layout OCR divided by total worker processing time for the same fresh-receipt observations. Client image preparation, GPU HTTP waits, layout assembly and field checks are separate."
+        }
+      },
+      "panel-13": {
+        "kind": "Panel",
+        "spec": {
+          "id": 13,
+          "title": "Average seconds per fresh receipt — phase breakdown (5m)",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.image_preparation_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Image preparation"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.paddle_request_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Paddle GPU request"
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.tesseract_recognition_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Tesseract recognition"
+                      }
+                    },
+                    "refId": "C",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.tesseract_layout_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Tesseract layout OCR"
+                      }
+                    },
+                    "refId": "D",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.layout_other_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Layout assembly"
+                      }
+                    },
+                    "refId": "E",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.ocr_checks_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "OCR validation / consensus"
+                      }
+                    },
+                    "refId": "F",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.field_extraction_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Field extraction / checks"
+                      }
+                    },
+                    "refId": "G",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.document_other_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Document preparation"
+                      }
+                    },
+                    "refId": "H",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.other_ocr_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Other OCR work"
+                      }
+                    },
+                    "refId": "I",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.cache_access_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Source / cache access"
+                      }
+                    },
+                    "refId": "J",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "sum(sum_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | json phase_value=\"phase_timings.worker_other_seconds\" | unwrap phase_value | __error__=\"\" [5m])) / sum(count_over_time({namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\" | cache_hit=\"false\" | __error__=\"\" [5m]))",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": "Worker coordination"
+                      }
+                    },
+                    "refId": "K",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "displayMode": "table",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "calcs": [
+                    "lastNotNull"
+                  ]
+                },
+                "tooltip": {
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "min": 0,
+                  "noValue": "No timing data yet",
+                  "decimals": 2
+                },
+                "overrides": []
+              }
+            }
+          },
+          "description": "Exclusive phases sum to measured worker processing time for each receipt. Rolling five-minute averages; compare legend values to locate the bottleneck. GPU request includes client encoding, HTTP/network/cache waits and server work, not isolated CUDA kernel time. No data means phase instrumentation has not reported yet."
+        }
+      },
+      "panel-14": {
+        "kind": "Panel",
+        "spec": {
+          "id": 14,
+          "title": "Per-receipt timing and fallback evidence",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "{{ monitoring_grafana_datasource_uid }}"
+                      },
+                      "spec": {
+                        "expr": "{namespace=\"home-budget\",environment=~\"${environment:regex}\",node=~\"${worker_host:regex}\",app=~\"receipt-worker.*|receipt-processor\"} | json event=\"event\", search_policy=\"search_policy\", cache_hit=\"cache_hit\" | event=\"receipt_processing_timing\" | search_policy=~\"${search_policy:regex}\"",
+                        "editorMode": "code",
+                        "queryType": "range",
+                        "legendFormat": ""
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "logs",
+            "version": "13.2.1",
+            "spec": {
+              "options": {
+                "showTime": true,
+                "sortOrder": "Descending"
+              },
+              "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+              }
+            }
+          },
+          "description": "Expand a timing event for phase values, OCR policy, cache hit, elapsed receipt time and correlation identifiers. Use OCR search decision logs for remaining uncertainty."
+        }
       }
     },
     "layout": {
@@ -602,7 +1200,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 0,
-              "y": 0,
+              "y": 14,
               "width": 6,
               "height": 4,
               "element": {
@@ -615,7 +1213,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 6,
-              "y": 0,
+              "y": 14,
               "width": 6,
               "height": 4,
               "element": {
@@ -628,7 +1226,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 12,
-              "y": 0,
+              "y": 14,
               "width": 6,
               "height": 4,
               "element": {
@@ -641,7 +1239,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 18,
-              "y": 0,
+              "y": 14,
               "width": 6,
               "height": 4,
               "element": {
@@ -654,7 +1252,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 0,
-              "y": 4,
+              "y": 18,
               "width": 12,
               "height": 8,
               "element": {
@@ -667,7 +1265,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 12,
-              "y": 4,
+              "y": 18,
               "width": 12,
               "height": 8,
               "element": {
@@ -680,7 +1278,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 0,
-              "y": 12,
+              "y": 26,
               "width": 12,
               "height": 8,
               "element": {
@@ -693,12 +1291,90 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 12,
-              "y": 12,
+              "y": 26,
               "width": 12,
               "height": 8,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-8"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-9"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-10"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 12,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-11"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 18,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-12"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 4,
+              "width": 24,
+              "height": 10,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-13"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 34,
+              "width": 24,
+              "height": 8,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-14"
               }
             }
           }
@@ -731,7 +1407,7 @@
         "keepTime": false
       },
       {
-        "title": "m4pro \u2014 local",
+        "title": "m4pro — local",
         "type": "link",
         "icon": "",
         "tooltip": "Show receipt processing on m4pro",
@@ -743,11 +1419,23 @@
         "keepTime": true
       },
       {
-        "title": "Arsene \u2014 K3s",
+        "title": "Arsene — K3s",
         "type": "link",
         "icon": "",
         "tooltip": "Show receipt processing on arsene",
         "url": "/d/{{ monitoring_grafana_ocr_dashboard_uid }}?var-worker_host=arsene&var-environment=%24__all",
+        "tags": [],
+        "asDropdown": false,
+        "targetBlank": false,
+        "includeVars": false,
+        "keepTime": true
+      },
+      {
+        "title": "Production — Arsene",
+        "type": "link",
+        "icon": "",
+        "tooltip": "Show receipt processing on arsene",
+        "url": "/d/home-budget-ocr-performance?var-environment=production&var-worker_host=arsene&from=now-30m&to=now",
         "tags": [],
         "asDropdown": false,
         "targetBlank": false,
@@ -1083,6 +1771,44 @@
           "regex": "",
           "sort": "alphabeticalAsc",
           "definition": "label_values(brownrook_receipt_ocr_pass_completed_total, status)",
+          "options": [],
+          "multi": true,
+          "includeAll": true,
+          "allValue": ".*",
+          "allowCustomValue": true
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "search_policy",
+          "current": {
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          },
+          "label": "OCR policy",
+          "hide": "dontHide",
+          "refresh": "onDashboardLoad",
+          "skipUrlSync": false,
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "{{ monitoring_grafana_prometheus_datasource_uid }}"
+            },
+            "spec": {
+              "query": "label_values(brownrook_receipt_ocr_pass_completed_total, search_policy)",
+              "refId": "VariableQuery-search_policy"
+            }
+          },
+          "regex": "",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(brownrook_receipt_ocr_pass_completed_total, search_policy)",
           "options": [],
           "multi": true,
           "includeAll": true,

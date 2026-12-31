@@ -61,6 +61,7 @@ nav:
   - Operations:
       - Ollama host monitoring: ollama-monitoring.md
       - Local macOS development: local-development.md
+      - Shared GPU OCR: paddle-gpu-service.md
       - Build and deployment: operations-runbook.md
       - Kubernetes log design: log-forwarding-design.md
       - Kubernetes log comparison: log-collection-comparison.md

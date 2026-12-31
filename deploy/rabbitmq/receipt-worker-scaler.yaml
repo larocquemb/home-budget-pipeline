@@ -11,8 +11,9 @@ spec:
   cooldownPeriod: 600
   initialCooldownPeriod: 60
   minReplicaCount: 1
-  # Longbow runs one additional fixed worker, keeping the total ceiling at four.
-  maxReplicaCount: 3
+  # Arsene has 16 physical cores/32 threads and 91 GiB RAM.
+  # Six bounded CPU workers share one GPU service; Longbow retains one worker.
+  maxReplicaCount: 6
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
@@ -21,8 +22,8 @@ spec:
           selectPolicy: Max
           policies:
             - type: Pods
-              value: 1
-              periodSeconds: 60
+              value: 2
+              periodSeconds: 30
         scaleDown:
           stabilizationWindowSeconds: 600
           selectPolicy: Min

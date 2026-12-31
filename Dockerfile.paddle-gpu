@@ -1,0 +1,19 @@
+# Dedicated private inference service on Arsene; application workers stay portable.
+FROM docker.io/library/python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 libglib2.0-0 libgomp1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir \
+    'https://paddle-whl.cdn.bcebos.com/stable/cu129/paddlepaddle-gpu/paddlepaddle_gpu-3.4.0-cp312-cp312-linux_x86_64.whl'
+WORKDIR /service
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN python -m pip install --no-cache-dir '.[paddle-gpu]' 'numpy==2.3.5' \
+    && python -m pip check
+ENV PADDLE_PDX_CACHE_HOME=/models \
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True \
+    FLAGS_allocator_strategy=auto_growth \
+    HOME_BUDGET_PADDLE_DEVICE=gpu:0 \
+    PYTHONUNBUFFERED=1
+# A single process owns and serializes the GPU model. No receipt data is mounted.
+ENTRYPOINT ["python", "-m", "uvicorn", "home_budget_pipeline.receipts.paddle_service:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
