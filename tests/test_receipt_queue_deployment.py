@@ -77,7 +77,10 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     longbow_deployment = resources["Deployment", "receipt-worker-longbow"]["spec"]
     longbow_spec = longbow_deployment["template"]["spec"]
     longbow_worker = longbow_spec["containers"][0]
-    assert longbow_deployment["replicas"] == 2
+    assert longbow_deployment["replicas"] == 1
+    longbow_scaler = resources["ScaledObject", "receipt-worker-longbow"]["spec"]
+    assert (longbow_scaler["minReplicaCount"], longbow_scaler["maxReplicaCount"]) == (1, 2)
+    assert longbow_scaler["scaleTargetRef"]["name"] == "receipt-worker-longbow"
     assert longbow_spec["nodeSelector"] == {"kubernetes.io/hostname": "longbow"}
     control_plane = resources["Deployment", "receipt-worker-k3s1"]["spec"]
     assert control_plane["replicas"] == 1
