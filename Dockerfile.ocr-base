@@ -71,7 +71,7 @@ RUN mkdir -p /opt/tesseract/share/tessdata \
 FROM ${UBI_PYTHON_IMAGE}
 
 LABEL org.opencontainers.image.source="https://github.com/larocquemb/home-budget-pipeline" \
-      org.opencontainers.image.title="home-budget-ocr-base" \
+      org.opencontainers.image.title="home-budget-pipeline-ocr-base" \
       org.opencontainers.image.description="UBI 9.6 Python 3.12 base with Tesseract OCR"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
