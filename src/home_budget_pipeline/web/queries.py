@@ -276,6 +276,7 @@ class LedgerQueryService:
         rows = self._fetch(
             """
             SELECT a.*, e.raw_payload->'items' AS source_items,
+                   e.raw_payload->>'ocr_text' AS source_text,
                    COALESCE(re.merchant,a.store_name) AS merchant,
                    COALESCE(re.raw_payload->>'store',e.raw_payload->>'store') AS store,
                    COALESCE(re.raw_payload->>'store_address',e.raw_payload->>'store_address') AS store_address,
@@ -316,8 +317,9 @@ class LedgerQueryService:
         from ..receipts.item_codes import item_identity
         from ..receipts.departments import item_department
         source_items = expense.pop('source_items', None)
+        source_text = expense.pop('source_text', None)
         expense["items"] = tuple(
-            {**item, **item_identity(item, expense.get('merchant') or expense.get('store_name'), source_items),
+            {**item, **item_identity(item, expense.get('merchant') or expense.get('store_name'), source_items, source_text),
              'department': item_department(item, source_items)}
             for item in expense["items"]
         )
@@ -668,6 +670,7 @@ class LedgerQueryService:
                                updated_at = NOW()
                           FROM budget.expenses e
                          WHERE e.id = i.expense_pk
+                           AND COALESCE(i.category_source,'') <> 'manual'
                            AND trim(lower(regexp_replace(i.item_name, '[^a-zA-Z0-9]+', ' ', 'g'))) {operator} %s
                            AND (%s::text IS NULL OR e.source = %s::text)
                            AND (%s::text IS NULL OR lower(trim(e.store_name)) = lower(trim(%s::text)))
@@ -691,6 +694,43 @@ class LedgerQueryService:
                 audit_id = audit["id"] if isinstance(audit, dict) else audit[0]
             conn.commit()
             return {"mapping_id": mapping_id, "audit_id": audit_id, "affected_items": affected_items}
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def set_item_category(self, expense_item_id, category, *, expected_category, actor_user, actor_email=None):
+        """Set one canonical item's category, creating no reusable mapping."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('''SELECT i.budget_category,i.category_source FROM budget.expense_items i
+                    JOIN budget.expenses e ON e.id=i.expense_pk WHERE i.id=%s
+                    AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'receipt_deleted')
+                    AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'duplicate_merge')
+                    FOR UPDATE OF i''', (expense_item_id,))
+                row = cur.fetchone()
+                if row is None:
+                    raise LookupError('expense item not found or receipt is inactive')
+                old = row['budget_category'] if isinstance(row,dict) else row[0]
+                old_source = row['category_source'] if isinstance(row,dict) else row[1]
+                if old != expected_category:
+                    raise ValueError('Category changed since this page loaded; reload before saving')
+                cur.execute('SELECT 1 FROM budget.expense_categories WHERE category_name=%s AND is_active=TRUE', (category,))
+                if cur.fetchone() is None:
+                    raise ValueError('category is not active')
+                cur.execute('''UPDATE budget.expense_items SET budget_category=%s,category_source='manual',
+                    category_confidence=1,category_rationale='Set for this receipt item',
+                    category_requires_review=FALSE,categorized_at=NOW(),updated_at=NOW() WHERE id=%s''', (category,expense_item_id))
+                cur.execute('''INSERT INTO budget.expense_item_category_audit
+                    (expense_item_id,actor_user,actor_email,old_category,new_category,old_category_source)
+                    VALUES (%s,%s,%s,%s,%s,%s) RETURNING id''',
+                    (expense_item_id,actor_user,actor_email,old,category,old_source))
+                audit = cur.fetchone()
+            conn.commit()
+            return {'expense_item_id':expense_item_id,'category':category,'affected_items':1,
+                    'audit_id':audit['id'] if isinstance(audit,dict) else audit[0]}
         except Exception:
             conn.rollback()
             raise
@@ -801,6 +841,7 @@ class LedgerQueryService:
                            updated_at = NOW()
                       FROM budget.expenses e
                      WHERE e.id = i.expense_pk
+                       AND COALESCE(i.category_source,'') <> 'manual'
                        AND trim(lower(regexp_replace(i.item_name, '[^a-zA-Z0-9]+', ' ', 'g'))) = %s
                        AND e.source IS NOT DISTINCT FROM %s
                        AND lower(trim(e.store_name)) IS NOT DISTINCT FROM lower(trim(%s))

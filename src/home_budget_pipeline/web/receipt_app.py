@@ -589,9 +589,9 @@ def _category_control(item, categories):
     if selected and selected not in categories:
         options += f'<option selected disabled>{esc(selected)}</option>'
     options += ''.join(f'<option value="{esc(c)}"'+(' selected' if c==selected else '')+f'>{esc(c)}</option>' for c in categories)
-    return (f'<form class="receipt-category-form" data-item-id="{esc(identity)}">'
+    return (f'<form class="receipt-category-form" data-item-id="{esc(identity)}" data-previous-category="{esc(json.dumps(selected))}">'
             f'<select name="category" required aria-label="Category for {esc(item.get("item_name"))}">{options}</select>'
-            '<button type="submit">Save category rule</button><small class="category-status" role="status"></small></form>')
+            '<button type="submit">Set category</button><small class="category-status" role="status"></small></form>')
 
 
 def _enrichment_html(item: dict[str, Any]) -> str:
@@ -825,7 +825,7 @@ def receipt_page(
         allocation_review
         +
         '<h2>Line items</h2>'
-        + ('<p>Saving a category rule also categorizes matching receipt descriptions from the same merchant.</p>' if categories else '')
+        + ('<p>Set a category for this item only.</p>' if categories else '')
         + (f'<form id="refresh-items" data-receipt="{esc(source_sha256)}"><button type="submit">Apply accepted matches and category rules</button>'
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
@@ -905,11 +905,11 @@ for(const form of document.querySelectorAll('.receipt-category-form')){
     event.preventDefault();const button=form.querySelector('button'),status=form.querySelector('.category-status');
     button.disabled=true;status.textContent='Saving…';
     try{
-      const response=await fetch(""" + json.dumps(BASE_PATH) + """+'/api/category-overrides',{
-        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Ledger-Action':'category-override'},
-        body:JSON.stringify({expense_item_id:Number(form.dataset.itemId),category:form.category.value})});
+      const response=await fetch(""" + json.dumps(BASE_PATH) + """+'/api/item-categories',{
+        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Ledger-Action':'item-category'},
+        body:JSON.stringify({expense_item_id:Number(form.dataset.itemId),category:form.category.value,expected_category:JSON.parse(form.dataset.previousCategory)})});
       const result=await response.json();if(!response.ok)throw Error(result.detail||'Unable to save category');
-      status.textContent='Saved; updated '+result.affected_items+' matching item(s).';window.location.reload();
+      status.textContent='Category set for this item.';window.location.reload();
     }catch(error){status.textContent=error.message;button.disabled=false;}
   });
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import html
 import io
+import json
 import mimetypes
 import os
 from datetime import datetime
@@ -40,6 +41,10 @@ app = FastAPI(title="BrownRook Ledger", version="0.4.0")
 class CategoryOverrideRequest(BaseModel):
     expense_item_id: int = Field(gt=0)
     category: str = Field(min_length=1, max_length=200)
+
+
+class ItemCategoryRequest(CategoryOverrideRequest):
+    expected_category: Optional[str] = Field(..., max_length=200)
 
 
 class CategoryRuleRequest(BaseModel):
@@ -205,6 +210,20 @@ def api_expense_detail(expense_pk: int, service: LedgerQueryService = Depends(qu
     if result is None:
         raise HTTPException(status_code=404, detail="expense not found")
     return result
+
+
+@app.post(f"{BASE_PATH}/api/item-categories")
+def api_item_category(request: ItemCategoryRequest, x_ledger_action: Optional[str] = Header(default=None),
+                      service: LedgerQueryService = Depends(query_service), identity: dict[str,str] = Depends(authenticated_identity)):
+    if x_ledger_action != 'item-category':
+        raise HTTPException(status_code=403, detail='item category action header missing')
+    try:
+        return service.set_item_category(request.expense_item_id, request.category,
+            expected_category=request.expected_category, actor_user=identity['user'], actor_email=identity.get('email') or None)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if str(exc).startswith('Category changed') else 422, detail=str(exc)) from exc
 
 
 @app.post(f"{BASE_PATH}/api/category-overrides")
@@ -676,9 +695,9 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{esc(item.get('item_name'))}</td>
 <td>{esc(item.get('department'))}</td>
 <td><form class="item-description-form" data-item-id="{esc(item.get('expense_item_id'))}"><input name="product_description" value="{esc(item.get('product_description'))}" placeholder="Additional description"><input name="product_url" type="url" value="{esc(item.get('product_url'))}" placeholder="Merchant product URL"><button type="submit">Save</button><small class="description-save-status muted"></small>{f'<br><a href="{esc(item.get("product_url"))}" target="_blank" rel="noopener">View product</a>' if item.get('product_url') else ''}</form></td>
-<td><form class="category-override-form" data-item-id="{esc(item.get('expense_item_id'))}">
+<td><form class="category-override-form" data-item-id="{esc(item.get('expense_item_id'))}" data-previous-category="{esc(json.dumps(selected))}">
 <select name="category" aria-label="Category for {esc(item.get('item_name'))}">{options}</select>
-<button type="submit">Save override</button><small class="category-save-status muted"></small>
+<button type="submit">Set category</button><small class="category-save-status muted"></small>
 </form></td>
 <td>{esc(item.get('category_group_name'))}</td>
 <td class="num">{money(item.get('line_total'))}</td>
@@ -704,14 +723,14 @@ for (const form of document.querySelectorAll('.category-override-form')) {
     button.disabled = true;
     status.textContent = ' Saving…';
     try {
-      const response = await fetch('""" + f"{BASE_PATH}/api/category-overrides" + """', {
+      const response = await fetch('""" + f"{BASE_PATH}/api/item-categories" + """', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-Ledger-Action': 'category-override'},
-        body: JSON.stringify({expense_item_id: Number(form.dataset.itemId), category: form.category.value})
+        headers: {'Content-Type': 'application/json', 'X-Ledger-Action': 'item-category'},
+        body: JSON.stringify({expense_item_id: Number(form.dataset.itemId), category: form.category.value, expected_category: JSON.parse(form.dataset.previousCategory)})
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Unable to save override');
-      status.textContent = ` Saved rule; updated ${result.affected_items} item(s)`;
+      if (!response.ok) throw new Error(result.detail || 'Unable to set category');
+      status.textContent = ' Category set for this item';
       setTimeout(() => window.location.reload(), 700);
     } catch (error) {
       status.textContent = ` ${error.message}`;

@@ -3,10 +3,51 @@ import re
 from decimal import Decimal, InvalidOperation
 
 
-def item_identity(item, merchant, source_items=()):
+def valid_gtin(code):
+    """Recognize complete printed EAN/UPC/GTIN values, retaining leading zeros."""
+    if not isinstance(code, str) or not re.fullmatch(r'(?:\d{8}|\d{12,14})', code) or len(set(code)) == 1:
+        return False
+    total = sum(int(digit) * (3 if index % 2 == 0 else 1)
+                for index, digit in enumerate(reversed(code[:-1])))
+    return (total + int(code[-1])) % 10 == 0
+
+
+def adjacent_product_code(item, receipt_text):
+    """Associate only a following barcode with an exact product/price row.
+
+    Different barcodes for the same name/amount are ambiguous. Never search a
+    footer for a nearby number or infer a missing check digit.
+    """
+    name = ' '.join(str(item.get('item_name') or '').casefold().split())
+    try:
+        amount = Decimal(str(item.get('line_total')))
+    except InvalidOperation:
+        return None
+    lines = [line.strip() for line in (receipt_text or '').splitlines() if line.strip()]
+    codes = set()
+    for line, following in zip(lines, lines[1:]):
+        if re.match(r'^(?:sub\s*total|total|tax|gst|pst|payment|balance|transaction|receipt|auth|terminal|tender)\b', line, re.I):
+            continue
+        match = re.fullmatch(r'(.+?)\s+(?:(?:CA|CAD|CAS)\$?)?\$?(-?\d[\d,]*\.\d{2})\s*[A-Z]?', line, re.I)
+        if (match and ' '.join(match[1].casefold().split()) == name
+                and Decimal(match[2].replace(',', '')) == amount and valid_gtin(following)):
+            codes.add(following)
+    return codes.pop() if len(codes) == 1 else None
+
+
+def item_identity(item, merchant, source_items=(), receipt_text=None):
     original = str(item.get('item_name') or '')
     result = {'product_code': None, 'receipt_item_name': original,
               'discount_for_product_code': None}
+    prefix = re.fullmatch(r'\s*(\d{8,14})\s+(\S.*)', original)
+    if prefix and valid_gtin(prefix[1]) and not (len(prefix[1]) == 8 and re.search(r'\bcostco\b', merchant or '', re.I)):
+        return {**result, 'product_code': prefix[1], 'receipt_item_name': prefix[2]}
+    code = item.get('product_code')
+    if valid_gtin(code):
+        return {**result, 'product_code': code}
+    adjacent = adjacent_product_code(item, receipt_text)
+    if adjacent:
+        return {**result, 'product_code': adjacent}
     # Costco warehouse item numbers are separate from quantities/package sizes.
     # This layout rule applies to all its receipts, never an individual SKU.
     if not re.search(r'\bcostco\b', merchant or '', re.I):
@@ -39,8 +80,8 @@ def item_identity(item, merchant, source_items=()):
     return result
 
 
-def matching_item_name(item, merchant, source_items=()):
-    identity = item_identity(item, merchant, source_items)
+def matching_item_name(item, merchant, source_items=(), receipt_text=None):
+    identity = item_identity(item, merchant, source_items, receipt_text)
     if identity['product_code']:
         return identity['product_code'] + ' ' + identity['receipt_item_name']
     return str(item.get('item_name') or '')
