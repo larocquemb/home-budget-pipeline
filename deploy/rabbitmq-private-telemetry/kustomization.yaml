@@ -9,3 +9,14 @@ patches:
   - path: receipt-worker-longbow-telemetry-patch.yaml
   - path: receipt-worker-k3s1-telemetry-patch.yaml
   - path: ocr-results-collector-telemetry-patch.yaml
+replacements:
+  - source:
+      kind: CronJob
+      name: receipt-processor
+      fieldPath: spec.jobTemplate.spec.template.spec.containers.[name=receipt-processor].image
+    targets:
+      - select:
+          kind: Deployment
+          name: paddle-gpu-metrics
+        fieldPaths:
+          - spec.template.spec.containers.[name=metrics].image

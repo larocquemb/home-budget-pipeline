@@ -371,13 +371,321 @@
       "title": "How to judge room for more workers",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 40,
         "w": 24,
-        "h": 6
+        "h": 8
       },
       "options": {
         "mode": "markdown",
-        "content": "Names are **receipt-worker-arsene**, **receipt-worker-longbow**, and **receipt-worker-k3s1**. Legends show the actual **host / pod** from telemetry, including historical pod names.\n\nCompare CPU headroom and available memory **during an active cold OCR batch**, not after it finishes. CPU requests, memory requests, pod limits and the shared GPU queue all constrain scaling. Use `kubectl --context brownrook-k3s1 describe node <host>` for current Kubernetes reservations; these are not collected into Prometheus yet. Do not infer schedulable worker slots from idle CPU or available RAM alone.\n\nArsene workers request 2 CPU / 8 GiB; Longbow requests 1 CPU / 8 GiB. The single k3s1 worker requests 1 CPU / 2 GiB and is capped at 1 CPU / 4 GiB to leave room for the control plane, PostgreSQL and RabbitMQ. KEDA controls the Arsene pool (1\u201310); this dashboard does not change replica counts."
+        "content": "Names are **receipt-worker-arsene**, **receipt-worker-longbow**, and **receipt-worker-k3s1**. Legends show the actual **host / pod** from telemetry, including historical pod names.\n\nCompare CPU headroom and available memory **during an active cold OCR batch**, not after it finishes. CPU requests, memory requests, pod limits and the shared GPU queue all constrain scaling. Use `kubectl --context brownrook-k3s1 describe node <host>` for current Kubernetes reservations; these are not collected into Prometheus yet. Do not infer schedulable worker slots from idle CPU or available RAM alone.\n\nArsene workers request 1 CPU / 2 GiB (with limits of 4 CPU / 8 GiB); Longbow requests 1 CPU / 8 GiB. The single k3s1 worker requests 1 CPU / 2 GiB and is capped at 1 CPU / 4 GiB to leave room for the control plane, PostgreSQL and RabbitMQ. KEDA controls the Arsene pool (1\u201316); this dashboard does not change replica counts.\n\n**CPU / RAM / GPU are different:** Paddle container CPU of 100% is one logical core. Container RAM is host RAM; RTX 3090 VRAM is shown in its own panel. The process/thread count does not represent parallel OCR workers. CPU and RAM collection begins when the cgroup observer is deployed; earlier periods are unavailable, not zero."
+      }
+    },
+    {
+      "id": 8,
+      "title": "Paddle container CPU \u2014 % of one core",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "description": "100% means one logical CPU core, not all of Arsene. Rolling rate; Mean in legend is the average over the selected time range. This is CPU, not CUDA GPU utilization.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "100 * rate(brownrook_paddle_container_cpu_seconds_total{environment=\"production\",container=\"home-budget-paddle-gpu\"}[$__rate_interval]) and on(host,container) (brownrook_paddle_container_available_ratio{environment=\"production\",container=\"home-budget-paddle-gpu\"} == 1)",
+          "legendFormat": "Paddle / Arsene",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Paddle container RAM \u2014 host working set",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Host RAM charged to the Paddle cgroup, excluding inactive file cache, like Podman working-set usage. Not GPU VRAM. The container has no explicit host RAM limit; host available memory is shown separately.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "brownrook_paddle_container_memory_working_set_bytes{environment=\"production\",container=\"home-budget-paddle-gpu\"} and on(host,container) (brownrook_paddle_container_available_ratio{environment=\"production\",container=\"home-budget-paddle-gpu\"} == 1)",
+          "legendFormat": "Paddle / Arsene",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "RTX 3090 VRAM \u2014 all processes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "description": "GPU memory is distinct from the Paddle container host RAM. Shared card totals include every GPU process, including Ollama when loaded.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "ollama_gpu_memory_bytes{host=\"arsene\"}",
+          "legendFormat": "GPU used",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "ollama_gpu_memory_total_bytes{host=\"arsene\"}",
+          "legendFormat": "GPU capacity",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Paddle process/thread count",
+      "description": "Linux cgroup tasks include threads. This is not the number of OCR executor workers.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "brownrook_paddle_container_pids{environment=\"production\",container=\"home-budget-paddle-gpu\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Not collected"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 12,
+      "title": "Paddle container metrics available",
+      "description": "1 means the selected Paddle cgroup can be read. GPU readiness is checked separately by the authenticated OCR service health check.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 32,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "brownrook_paddle_container_available_ratio{environment=\"production\",container=\"home-budget-paddle-gpu\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Not collected",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Unavailable"
+                },
+                "1": {
+                  "text": "Available"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 13,
+      "title": "Measured cold-cache concurrency comparison \u2014 2026-12-31",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Same 274 source files, OCR runtime and models; one cold-cache run per stage, with one Longbow and one k3s1 worker held constant.\n\n| Arsene workers | Receipts/min | Mean combined Paddle HTTP time per receipt |\n|---|---:|---:|\n| 10 | 45.4 | 4.3 s |\n| **16** | **53.5** | **9.0 s** |\n| 24 | 53.0 | 18.0 s |\n\n**Selected maximum: 16 Arsene workers.** Worker memory peaks stayed below 0.9 GiB in these three runs, with no receipt failures or worker OOM/restarts. Reservations are 1 CPU / 2 GiB; limits remain 4 CPU / 8 GiB. More workers increased waiting in the shared OCR path without improving batch throughput in the 24-worker run. HTTP time includes encoding, network, queueing and server work; it is not isolated CUDA time. These are observed workload results, not a universal hardware maximum."
       }
     }
   ],

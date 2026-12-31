@@ -36,7 +36,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     assert publisher["image"] == worker["image"] == collector["image"]
     assert "latest" not in worker["image"]
     assert worker["resources"] == {
-        "requests": {"cpu": "2", "memory": "8Gi"},
+        "requests": {"cpu": "1", "memory": "2Gi"},
         "limits": {"cpu": "4", "memory": "8Gi"},
     }
     assert worker_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"] == {
@@ -72,7 +72,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
         "name": "receipt-worker-arsene",
         "envSourceContainerName": "receipt-worker",
     }
-    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 10)
+    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 16)
     assert worker_spec["nodeSelector"] == {"kubernetes.io/hostname": "arsene"}
     longbow_deployment = resources["Deployment", "receipt-worker-longbow"]["spec"]
     longbow_spec = longbow_deployment["template"]["spec"]

@@ -90,9 +90,10 @@ spec:
                 optional: true
           resources:
             requests:
-              cpu: "2"
-              # Ten Arsene workers reserve 80 GiB; each remains capped at 8 GiB.
-              memory: 8Gi
+              cpu: "1"
+              # Kernel peaks stayed below 1 GiB on the recorded receipt corpus.
+              # Reserve 2 GiB, retaining the 8 GiB cap for larger documents.
+              memory: 2Gi
             limits:
               cpu: "4"
               memory: 8Gi

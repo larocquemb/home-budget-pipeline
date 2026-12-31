@@ -3,7 +3,11 @@ kind: Kustomization
 namespace: home-budget
 resources:
   - collector.yaml
+  - paddle-container-metrics.yaml
 configMapGenerator:
   - name: otel-collector-config
     files:
       - collector.yaml=collector-config.yaml
+  - name: paddle-container-metrics
+    files:
+      - paddle-container-metrics.py

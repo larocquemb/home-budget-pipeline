@@ -457,7 +457,7 @@ pruning workflow to remove resources no longer present in the selected overlay.
 Receipt pod names identify their intended host: `receipt-worker-arsene-…`,
 `receipt-worker-longbow-…`, and `receipt-worker-k3s1-…`. Verify actual placement
 with `kubectl --context brownrook-k3s1 -n home-budget get pods -o wide`; the NODE
-column is authoritative. Arsene uses KEDA with one to ten workers; Longbow and
+column is authoritative. Arsene uses KEDA with one to sixteen workers; Longbow and
 k3s1 each retain one worker. The bounded k3s1 worker requests one CPU and 2 GiB
 and has limits of one CPU and 4 GiB, leaving capacity for control-plane services.
 Other receipt pools continue excluding the control-plane node.
@@ -468,3 +468,20 @@ available memory on all three hosts, and shared GPU utilization. CPU/memory
 usage is distinct from Kubernetes scheduling reservations; inspect both during
 an active batch before increasing concurrency. This dashboard uses existing
 metrics and does not change replicas. Missing telemetry stays missing.
+
+### Requests versus measured worker capacity
+
+Arsene workers reserve one CPU and 2 GiB each, while retaining limits of four
+CPUs and 8 GiB. The previous 8-GiB memory request was a conservative scheduling
+reservation; kernel cgroup peaks on the recorded receipt workload were below
+1 GiB. The 2-GiB request leaves margin without treating the observed peak as a
+universal limit for future documents. `memory.peak` includes the container's
+charged memory and is more useful for sizing than an idle `kubectl top` snapshot.
+
+Compare concurrency with the same source corpus and OCR runtime, cold caches,
+fixed worker counts, unique persisted batch completions, memory peaks, OOM and
+restart counts, and receipt processing phases. More replicas are useful only
+while throughput improves without excessive latency or resource pressure. The
+Paddle HTTP phase includes client/network/queue/server time; it does not isolate
+CUDA kernel or GPU queue wait time. Preserve saved receipt edits by using the
+cache-only rebuild workflow for these measurements.
