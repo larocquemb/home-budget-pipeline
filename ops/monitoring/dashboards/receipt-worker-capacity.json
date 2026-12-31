@@ -18,6 +18,64 @@
   },
   "panels": [
     {
+      "id": 14,
+      "title": "Receipts / minute \u2014 per node",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "description": "Successful receipt-worker completions per minute grouped by the actual execution node: Arsene, Longbow and k3s1. Includes review and cache-rebuild completions; excludes individual OCR passes and failed work. Retries can count again. Unique persisted batch receipts are shown on Receipt progress. Missing node telemetry remains a gap rather than a fabricated zero.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "sum by (worker_host) (rate(brownrook_receipt_processed_total{environment=\"production\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{worker_host}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: receipts/min",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 1,
       "title": "Receipts / minute \u2014 all workers",
       "type": "timeseries",
@@ -27,7 +85,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 8,
         "w": 12,
         "h": 8
       },
@@ -85,7 +143,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 8,
         "w": 12,
         "h": 8
       },
@@ -143,7 +201,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -201,7 +259,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -259,7 +317,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -317,7 +375,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -371,7 +429,7 @@
       "title": "How to judge room for more workers",
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 24,
         "h": 8
       },
@@ -390,7 +448,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -448,7 +506,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -506,7 +564,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -577,7 +635,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 40,
         "w": 6,
         "h": 8
       },
@@ -624,7 +682,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 32,
+        "y": 40,
         "w": 6,
         "h": 8
       },
@@ -679,7 +737,7 @@
       "type": "text",
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 56,
         "w": 24,
         "h": 7
       },

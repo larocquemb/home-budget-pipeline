@@ -54,7 +54,7 @@ if [[ "$mode" == publish ]]; then
 else
   # JSONPath emits the complete live Pod template, including secrets, mounts,
   # resources, image and telemetry configuration; values are never printed.
-  template="$(kube get deployment receipt-worker -o jsonpath='{.spec.template}')"
+  template="$(kube get deployment receipt-worker-arsene -o jsonpath='{.spec.template}')"
   printf '{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"%s"},"spec":{"template":%s}}\n' \
     "$job" "$template" > "$work_dir/job.json"
 fi
