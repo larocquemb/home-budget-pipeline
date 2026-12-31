@@ -224,6 +224,7 @@ not approve a receipt or prove that its fields are correct.
 | Canadian Tire | Segmented stock number, product name and literal price on consecutive rows; preserves the code separately in the derived item identity. |
 | Costco | Warehouse item numbers and explicit negative coupon references to an earlier printed item number. Repeated purchases and repeated discounts remain separate rows. |
 | Shoppers Drug Mart | Named checkout rows, including equal unit/line-price columns. Equal repeated price columns are removed from the derived description; unequal values are left unresolved by this rule. |
+| Clearview Co-op | Quantity/name/unit-price/charged-total fuel and shop rows, pump slips with labelled volume and product amount, and food-store weight/multibuy extensions. Food-store item extraction stops at the first printed transaction-record section. |
 
 Profiles are defined in `receipts/merchant_profiles.py`. Change their version when
 their interpretation changes and add generalized synthetic regressions. No profile
@@ -238,6 +239,14 @@ line positions for independent OCR corroboration. Item/subtotal/tax reconciliati
 conflict flags and audited manual-field protection still apply; missing values
 are never manufactured to balance a receipt. Coupon references without an earlier
 matching stock number and a printed negative amount remain flagged for review.
+
+The Clearview profile distinguishes three-decimal fuel unit prices from charged
+amounts. Separately printed litres, weights and offer quantities validate literal
+extensions; disagreements are flagged rather than used to manufacture a price.
+Printed tax included in pump prices remains handled by the general tax parser
+and is not added again. Gift-card and card-payment sections are not product rows.
+An unreadable header or unsupported format retains general extraction; the
+profile does not substitute a known address, phone, tax number or card suffix.
 
 Existing receipts need an audited cached refresh to use a changed profile. Preview
 first and use repeatable `--source-reference` arguments to target active sources;

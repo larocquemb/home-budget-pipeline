@@ -34,6 +34,7 @@ PROFILES = (
     Profile('canadian-tire', r'canadian\s+tire(?:\s*#?\s*\d+)?', 'segmented-stock'),
     Profile('costco', r'costco(?:\s+(?:e?wholesale))?', 'warehouse-stock'),
     Profile('shoppers-drug-mart', r'shopper[\'’]?s(?:\s+drug\s+mart)?', 'checkout-prices'),
+    Profile('clearview-coop', r'clearview\s+co[\s-]?op', 'cooperative-pos'),
 )
 
 
@@ -66,6 +67,7 @@ def normalize(text):
     body = lines[:end]
     result = list(lines)
     signatures, rewrites, unresolved = [], [], []
+    layout_details = {}
 
     def rewrite(start, stop, replacement, rule):
         result[start] = replacement
@@ -73,7 +75,12 @@ def normalize(text):
             result[index] = ''
         rewrites.append({'rule': rule, 'start_line': start + 1, 'end_line': stop + 1})
 
-    if profile.layout == 'suffix-stock':
+    if profile.layout == 'cooperative-pos':
+        from .cooperative_layouts import analyze
+        details = analyze(lines,end,rewrite)
+        signatures,unresolved = details.pop('signatures'),details.pop('unresolved')
+        layout_details = details
+    elif profile.layout == 'suffix-stock':
         from .stock_columns import rows
         signatures = [row['start']+1 for row in rows('\n'.join(body)) if len(row['code']) >= 8]
     elif profile.layout == 'departments':
@@ -129,6 +136,7 @@ def normalize(text):
                         'layout': profile.layout, 'header_lines': header_lines,
                         'signature_lines': signatures}],
         'rewrites': rewrites, 'unresolved': unresolved,
+        **layout_details,
     }
     return '\n'.join(result), decision
 
