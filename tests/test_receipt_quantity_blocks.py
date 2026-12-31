@@ -42,6 +42,7 @@ def test_headline_receipt_total_does_not_invent_a_tax_breakdown():
     text='Receipt details\n$31.50\n#AB12\n2030-08-14-13:20\nEXAMPLE PRODUCT $30.00\nPurchase Subtotal $30.00'
     assert extract_totals(text)==(30,None,31.50)
     assert extract_totals(text.replace('#AB12','Product AB12'))[2] is None
+    assert extract_totals(text.replace('2030-08-14','2030-88-14'))[2] is None
 
 
 def test_email_timestamp_is_metadata_and_iso_clock_is_not_a_short_date():
@@ -49,3 +50,4 @@ def test_email_timestamp_is_metadata_and_iso_clock_is_not_a_short_date():
     assert extract_transaction_datetime(text)=='2030-08-14T13:20:00'
     assert {c['value'][:10] for c in transaction_datetime_evidence(text)}=={'2030-08-14'}
     assert extract_merchant_store(text)[0]=='Example Shop'
+    assert extract_transaction_datetime(text.replace('#AB12\n2030-08-14-13:20','Example Shop\nDate: 2030/08/14 Time: 13:20'))=='2030-08-14T13:20:00'

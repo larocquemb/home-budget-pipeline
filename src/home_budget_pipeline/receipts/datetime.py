@@ -113,10 +113,18 @@ def _purpose_segments(text):
         r"^\s*\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}),\s*\d{1,2}:\d{2}\s*[AP]M(?:\s+.*)?$", re.I,
     )
     lines = text.splitlines()
-    email_header = all(re.search(r'^'+label+r':',text,re.I|re.M) for label in ('From','Subject','To'))
+    email_dates=set()
+    if all(re.search(r'^'+label+r':',text,re.I|re.M) for label in ('From','Subject','To')):
+        started=False
+        for index,row in enumerate(lines[:16]):
+            if re.match(r'^(?:From|Subject|To|Date):',row,re.I):
+                started=True
+                if re.match(r'^Date:',row,re.I):email_dates.add(index)
+            elif started and row.strip() and not re.fullmatch(r'[^\s@]+@[^\s@]+',row.strip()):
+                break
     consumed_labels = set()
     for line_number, line in enumerate(lines):
-        if email_header and line_number<12 and re.match(r'^\s*Date:',line,re.I):
+        if line_number in email_dates:
             continue
         if line_number in consumed_labels:
             continue

@@ -1125,7 +1125,7 @@ def extract_receipt_id(text: str) -> Optional[str]:
     identifiers = set()
     labeled_pos = re.compile(r'\b(?:whse|warehouse|store)\s*[:#]\s*(\d{1,6})\s+'
         r'(?:trm|terminal|register|reg)\s*[:#]\s*(\d{1,6})\s+'
-        r'(?:trn|trans|transaction)\s*[:#]\s*(\d{1,10})\b',re.I)
+        r'(?:tr[nr]|trans|transaction)\s*[:#]\s*(\d{1,10})\b',re.I)
     for line in lines:
         labeled = labeled_pos.search(line)
         if not labeled:
@@ -1566,7 +1566,12 @@ def receipt_summary_total(text):
     clock=re.compile(r'\b\d{4}-\d{2}-\d{2}[- T]\d{1,2}:\d{2}(?::\d{2})?\b')
     rows=text.splitlines();found=set()
     for index,line in enumerate(rows):
-        if not clock.search(line):continue
+        stamps=list(clock.finditer(line))
+        if not stamps:continue
+        from datetime import datetime
+        try:
+            for stamp in stamps:datetime.fromisoformat(stamp[0][:10]+'T'+stamp[0][11:])
+        except ValueError:continue
         def allowed(row):
             value=clock.sub('',row).strip(' |\t')
             return not value or code.fullmatch(value) or re.fullmatch(r'\$\s*\d+(?:,\d{3})*\.\d{2}',value)
