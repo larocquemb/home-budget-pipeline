@@ -457,7 +457,7 @@ pruning workflow to remove resources no longer present in the selected overlay.
 Receipt pod names identify their intended host: `receipt-worker-arsene-…`,
 `receipt-worker-longbow-…`, and `receipt-worker-k3s1-…`. Verify actual placement
 with `kubectl --context brownrook-k3s1 -n home-budget get pods -o wide`; the NODE
-column is authoritative. Arsene uses KEDA with one to six workers; Longbow and
+column is authoritative. Arsene uses KEDA with one to ten workers; Longbow and
 k3s1 each retain one worker. The bounded k3s1 worker requests one CPU and 2 GiB
 and has limits of one CPU and 4 GiB, leaving capacity for control-plane services.
 Other receipt pools continue excluding the control-plane node.

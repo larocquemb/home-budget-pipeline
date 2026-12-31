@@ -91,7 +91,7 @@ spec:
           resources:
             requests:
               cpu: "2"
-              # Six Arsene workers reserve 48 GiB, leaving host capacity for services.
+              # Ten Arsene workers reserve 80 GiB; each remains capped at 8 GiB.
               memory: 8Gi
             limits:
               cpu: "4"

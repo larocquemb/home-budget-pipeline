@@ -72,7 +72,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
         "name": "receipt-worker-arsene",
         "envSourceContainerName": "receipt-worker",
     }
-    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 6)
+    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 10)
     assert worker_spec["nodeSelector"] == {"kubernetes.io/hostname": "arsene"}
     longbow_deployment = resources["Deployment", "receipt-worker-longbow"]["spec"]
     longbow_spec = longbow_deployment["template"]["spec"]
