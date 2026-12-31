@@ -304,6 +304,7 @@ class LedgerQueryService:
         expense["items"] = self._fetch(
             """
             SELECT a.expense_item_id, a.item_name, i.product_description, i.product_url,
+                   i.budget_category AS stored_budget_category,
                    a.line_total, a.original_line_total, a.budget_category,
                    a.category_group_name, a.category_source,
                    a.category_confidence, a.category_requires_review
@@ -700,42 +701,83 @@ class LedgerQueryService:
         finally:
             conn.close()
 
+    def set_receipt_merchant(self, source_sha256, merchant, *, expected_merchant, actor_user, actor_email=None):
+        """Use the existing audited manual identity workflow for a GUI edit."""
+        from ..receipts.identity_review import state,version,valid_output,apply_plan,POLICY
+        conn=self._connect()
+        try:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('budget.receipt-duplicates'))")
+            row=conn.execute('''SELECT expense_pk FROM budget.receipt_evidence WHERE source_sha256=%s
+                AND NOT (COALESCE(raw_payload,'{}'::jsonb) ? 'receipt_deleted')
+                AND NOT (COALESCE(raw_payload,'{}'::jsonb) ? 'duplicate_merge')
+                AND COALESCE(raw_payload->>'source_archived','false')<>'true' ''',(source_sha256,)).fetchone()
+            if not row or not row['expense_pk']:raise LookupError('Active receipt expense not found')
+            before=state(conn,[row['expense_pk']],lock=True)
+            source=next(e for e in before['evidence'] if e['source_sha256']==source_sha256)
+            if (source['merchant'] or before['expenses'][0]['store_name'])!=expected_merchant:
+                raise ValueError('Merchant changed since this page loaded; reload before saving')
+            reason='Merchant edited explicitly in Ledger'
+            output=valid_output({'merchant':merchant,'store':None,'seller':None,'evidence':[reason]})
+            plan={'review_id':str(uuid.uuid4()),'version':version(before),'before':before,
+                  'policy':POLICY,'mode':'manual','reviewer':actor_user,'actor_email':actor_email,
+                  'reason':reason,'decisions':[{'expense':row['expense_pk'],'source':source,'output':output}]}
+            apply_plan(conn,plan,actor_user)
+            conn.commit()
+            return {'merchant':output['merchant'],'review_id':plan['review_id']}
+        except Exception:
+            conn.rollback();raise
+        finally:conn.close()
+
     def set_item_category(self, expense_item_id, category, *, expected_category, actor_user, actor_email=None):
-        """Set one canonical item's category, creating no reusable mapping."""
+        return self.set_item_categories([{'expense_item_id':expense_item_id,'category':category,
+            'expected_category':expected_category}], actor_user=actor_user,actor_email=actor_email)['items'][0]
+
+    def set_item_categories(self, assignments, *, actor_user, actor_email=None):
+        """Atomically assign selected rows; no reusable mappings or partial saves."""
+        if not assignments or len(assignments)>500 or len({r['expense_item_id'] for r in assignments})!=len(assignments):
+            raise ValueError('Choose between 1 and 500 distinct items')
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute('''SELECT i.budget_category,i.category_source FROM budget.expense_items i
-                    JOIN budget.expenses e ON e.id=i.expense_pk WHERE i.id=%s
-                    AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'receipt_deleted')
-                    AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'duplicate_merge')
-                    FOR UPDATE OF i''', (expense_item_id,))
-                row = cur.fetchone()
-                if row is None:
-                    raise LookupError('expense item not found or receipt is inactive')
-                old = row['budget_category'] if isinstance(row,dict) else row[0]
-                old_source = row['category_source'] if isinstance(row,dict) else row[1]
-                if old != expected_category:
-                    raise ValueError('Category changed since this page loaded; reload before saving')
-                cur.execute('SELECT 1 FROM budget.expense_categories WHERE category_name=%s AND is_active=TRUE', (category,))
-                if cur.fetchone() is None:
-                    raise ValueError('category is not active')
-                cur.execute('''UPDATE budget.expense_items SET budget_category=%s,category_source='manual',
-                    category_confidence=1,category_rationale='Set for this receipt item',
-                    category_requires_review=FALSE,categorized_at=NOW(),updated_at=NOW() WHERE id=%s''', (category,expense_item_id))
-                cur.execute('''INSERT INTO budget.expense_item_category_audit
-                    (expense_item_id,actor_user,actor_email,old_category,new_category,old_category_source)
-                    VALUES (%s,%s,%s,%s,%s,%s) RETURNING id''',
-                    (expense_item_id,actor_user,actor_email,old,category,old_source))
-                audit = cur.fetchone()
+                results=[self._assign_item_category(cur, **row,actor_user=actor_user,actor_email=actor_email)
+                         for row in sorted(assignments,key=lambda r:r['expense_item_id'])]
             conn.commit()
-            return {'expense_item_id':expense_item_id,'category':category,'affected_items':1,
-                    'audit_id':audit['id'] if isinstance(audit,dict) else audit[0]}
+            return {'items':results,'affected_items':len(results)}
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
+
+    @staticmethod
+    def _assign_item_category(cur, expense_item_id, category, expected_category, actor_user, actor_email):
+        cur.execute('''SELECT i.budget_category,i.category_source FROM budget.expense_items i
+            JOIN budget.expenses e ON e.id=i.expense_pk WHERE i.id=%s
+            AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'receipt_deleted')
+            AND NOT (COALESCE(e.raw_payload,'{}'::jsonb) ? 'duplicate_merge')
+            FOR UPDATE OF i''', (expense_item_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise LookupError('expense item not found or receipt is inactive')
+        old = row['budget_category'] if isinstance(row,dict) else row[0]
+        old_source = row['category_source'] if isinstance(row,dict) else row[1]
+        if old != expected_category:
+            raise ValueError('Category changed since this page loaded; reload before saving')
+        cur.execute('SELECT g.group_name FROM budget.expense_categories c LEFT JOIN budget.category_groups g ON g.id=c.group_id WHERE c.category_name=%s AND c.is_active=TRUE', (category,))
+        group = cur.fetchone()
+        if group is None:
+            raise ValueError('category is not active')
+        cur.execute('''UPDATE budget.expense_items SET budget_category=%s,category_source='manual',
+            category_confidence=1,category_rationale='Set for this receipt item',
+            category_requires_review=FALSE,categorized_at=NOW(),updated_at=NOW() WHERE id=%s''', (category,expense_item_id))
+        cur.execute('''INSERT INTO budget.expense_item_category_audit
+            (expense_item_id,actor_user,actor_email,old_category,new_category,old_category_source)
+            VALUES (%s,%s,%s,%s,%s,%s) RETURNING id''',
+            (expense_item_id,actor_user,actor_email,old,category,old_source))
+        audit = cur.fetchone()
+        return {'expense_item_id':expense_item_id,'category':category,'affected_items':1,
+                'category_group_name':group['group_name'] if isinstance(group,dict) else group[0],
+                'audit_id':audit['id'] if isinstance(audit,dict) else audit[0]}
 
     def save_category_override(
         self,

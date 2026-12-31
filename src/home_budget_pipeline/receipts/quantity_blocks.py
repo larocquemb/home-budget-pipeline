@@ -17,7 +17,10 @@ def normalize(text):
     quantity and a printed extension equal to quantity times unit price. All
     source rows remain available in the original OCR artifact.
     """
-    lines=text.split('\n'); original=list(lines); details={}
+    from .net_price_blocks import normalize as normalize_net_prices
+    from .stock_blocks import normalize as normalize_stock_blocks
+    lines,details=normalize_net_prices(text.split('\n'))
+    lines,stock_details=normalize_stock_blocks(lines);details.update(stock_details);original=list(lines)
     def money(value):
         return Decimal(re.sub(r'[^\d.,-]','',value).replace(',','.'))
     def header(index):

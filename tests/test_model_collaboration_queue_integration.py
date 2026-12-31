@@ -19,6 +19,21 @@ def services(monkeypatch):
     return dsn, url
 
 
+def test_polling_only_enrichment_task_redelivery_reuses_durable_completion(services):
+    from datetime import datetime,timedelta,timezone
+    dsn,_=services;task_id=uuid4();store=queue.Store(dsn);calls=[]
+    try:
+        store.add(task_id,task_id,'openai',{'kind':'receipt_enrichment','reply':None,'stage':'receipt_enrichment'},datetime.now(timezone.utc)+timedelta(minutes=1))
+        def handler(task):calls.append(task['kind']);return {'status':'completed','stats':{'accepted':1}}
+        assert store.execute(task_id,'openai',handler) is None
+        assert store.execute(task_id,'openai',handler) is None
+        assert calls==['receipt_enrichment']
+        saved=store.conn.execute('SELECT result,completed_at FROM enrichment.model_collaboration_tasks WHERE id=%s',(task_id,)).fetchone()
+        assert saved['completed_at'] and saved['result']['stats']['accepted']==1
+    finally:
+        store.conn.execute('DELETE FROM enrichment.model_collaboration_tasks WHERE id=%s',(task_id,));store.close()
+
+
 def test_provider_tasks_overlap_and_duplicate_delivery_reuses_committed_result(services, monkeypatch):
     dsn, url = services
     stop, barrier = Event(), Barrier(2, timeout=10)

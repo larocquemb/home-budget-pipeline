@@ -8,7 +8,7 @@ from ..receipt_ocr_alternatives import align, unique_ordered_matches
 from . import ingest as scan
 from .departments import HEADING
 
-POLICY = 'ordered-item-price-evidence-v4'
+POLICY = 'ordered-item-price-evidence-v5'
 MIN_PRICE_CONFIDENCE = 90
 PRICE_CONFIDENCE_MARGIN = 15
 PRICE_ONLY = re.compile(r'-?\$?\s*\d[\d ,.]*-?\s*[A-Z]{0,2}', re.I)
@@ -258,7 +258,7 @@ def resolve(pages, observations, *, layout_pages=()):
         for p, reading in sources[page_number]:
             if (not p.get('engine') or not p.get('run_uuid') or len(reading)<2
                     or (len(reading)==len(base) and (all(r['amount'] is not None for r in base)
-                        or not any(r.get('kind') in {'printed_quantity_extension','printed_group_quantity_allocation'} for r in reading)))):
+                        or not any(r.get('kind') in {'printed_quantity_extension','printed_group_quantity_allocation','printed_net_price'} for r in reading)))):
                 continue
             corroborated=supported_rows(reading,p['engine'],p['run_uuid'])
             if len(corroborated)!=len(reading):

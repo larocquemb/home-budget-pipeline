@@ -1247,6 +1247,8 @@ def merchant_from_observations(text: str, observations) -> Optional[str]:
 
 
 def extract_merchant(text: str) -> Optional[str]:
+    if issuer := receipt_issuer_hint(text):
+        return issuer
     header_lines = text.splitlines()[:12]
     # Email PDFs can repeat each header glyph in overlapping text layers.
     # Read only the explicit subject issuer, never To/From addresses.
@@ -1312,6 +1314,17 @@ def extract_merchant(text: str) -> Optional[str]:
     return None
 
 
+def receipt_issuer_hint(text):
+    """Read an issuer bound to the receipt's booking identifier and purchase date."""
+    lines=[normalize_line(line) for line in text.splitlines() if line.strip()][:12]
+    for index,line in enumerate(lines[:-1]):
+        if re.fullmatch(r'receipt',line,re.I):
+            match=re.fullmatch(r"([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 &'’.-]{2,99})\s+(?:itinerary|booking|reservation|order)\s*(?:number|no\.?|#)?\s*:\s*[A-Z0-9-]{4,}",lines[index+1],re.I)
+            if match and any(re.match(r'^Purchase date\s*:',following,re.I) for following in lines[index+2:index+4]):
+                return normalize_merchant(match[1])
+    return None
+
+
 def merchant_title_hint(title: str) -> Optional[str]:
     name = ''
     if '|' in title:
@@ -1351,12 +1364,13 @@ def extract_merchant_store(text: str, merchant_hint: Optional[str] = None, *, ob
     """
     from .header_evidence import resolve as resolve_header
     corroborated=resolve_header(observations)
-    if corroborated:
+    explicit_issuer=receipt_issuer_hint(text)
+    if corroborated and not explicit_issuer:
         return corroborated['merchant']['value'],corroborated['store']['value']
     sender=re.search(r'^From:\s*(.+)$',text,re.I|re.M)
     subject=re.search(r'^Subject:\s*Receipt from\s+(.+?)(?:\s*#[A-Za-z0-9]+)?\s*$',text,re.I|re.M)
     issuer=sender[1].strip() if sender and subject and _line_key(sender[1])==_line_key(subject[1]) else None
-    merchant = issuer or merchant_from_observations(text, observations) or extract_merchant(text)
+    merchant = explicit_issuer or issuer or merchant_from_observations(text, observations) or extract_merchant(text)
     header = [normalize_line(line) for line in text.splitlines()[:20]]
     stores = {}
     for line in header:

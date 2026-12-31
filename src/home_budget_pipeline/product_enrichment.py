@@ -29,6 +29,7 @@ RETAILER_DOMAINS = {
     "wholesale club": "wholesaleclub.ca",
     "old navy": "oldnavy.gapcanada.ca",
     "bass pro": "basspro.com",
+    "maurices": "maurices.com",
 }
 BARCODE_RE = re.compile(r"\b\d{8,14}\b")
 RECEIPT_SUFFIX_RE = re.compile(r"\s+\$?\d+[.,]\d{2}\.?(?:\s+(?:BC|BR|GP|LP|FP|[ACBHT]))?\s*$|(?:\s+\d+[.,]\d{2})?\s+(?:GP|LP|FP|H|A|B|T)$", re.IGNORECASE)
@@ -43,6 +44,7 @@ PRODUCT_PATH_MARKERS = {
     "wholesaleclub.ca": ("/product/",),
     "oldnavy.gapcanada.ca": ("/browse/product.do",),
     "basspro.com": ("/p/", "/shop/en/"),
+    "maurices.com": ("/product/",),
 }
 
 
@@ -528,6 +530,13 @@ def run(*, dsn: str, api_key: str, limit: int, threshold: float, write_db: bool,
               FROM budget.expense_items i JOIN budget.expenses e ON e.id=i.expense_pk
              WHERE {missing_filter} {result_filter}
                AND (e.store_name ILIKE ANY(%s)) {item_filter}
+               AND NOT (COALESCE(e.raw_payload,'{{}}'::jsonb) ? 'receipt_deleted')
+               AND NOT (COALESCE(e.raw_payload,'{{}}'::jsonb) ? 'duplicate_merge')
+               AND NOT (COALESCE(i.product_description,'')<>'' AND EXISTS (
+                   SELECT 1 FROM budget.expense_item_description_audit human
+                    WHERE human.expense_item_id=i.id AND human.actor_user<>'product-enrichment'
+                      AND human.new_description IS NOT DISTINCT FROM i.product_description
+                      AND human.new_url IS NOT DISTINCT FROM i.product_url))
                AND (%s OR NOT (COALESCE(i.product_description,'')<>'' AND COALESCE(i.product_url,'')<>''
                    AND EXISTS (SELECT 1 FROM budget.product_enrichment_results accepted
                        WHERE accepted.expense_item_id=i.id AND accepted.status='accepted'
