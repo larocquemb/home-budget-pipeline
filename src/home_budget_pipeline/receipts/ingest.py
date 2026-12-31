@@ -1705,17 +1705,23 @@ def item_metadata_line(line: str) -> bool:
 
 
 def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[ScannedItem]:
+    from .payment import item_section_text
+    text = item_section_text(text)
     from .merchant_profiles import normalize as normalize_profile
     _, profile = normalize_profile(text)
     from .quantity_blocks import normalize as normalize_quantities
     text, _ = normalize_quantities(text)
     issues = issues if issues is not None else []
     if profile and profile['unresolved']:
-        issues.append('unresolved_profile_adjustment')
+        issues.append('unresolved_profile_adjustment' if all(
+            r['rule']=='referenced-stock-discount' for r in profile['unresolved'])
+            else 'unresolved_profile_quantity')
     items: List[ScannedItem] = []
     adjustment_target = None
     raw_lines = text.splitlines()
     for index, raw in enumerate(raw_lines):
+        if profile and index+1 >= profile.get('item_table_end_line',len(raw_lines)+1):
+            break
         line = normalize_summary_label(normalize_leading_decimal_money(normalize_line(raw)))
         if re.match(r'^(?:sub\s*tota[l1]?|suptotal)\b', line, re.I) or (
                 re.match(r'^(?:total|tax\s+summary)\b', line, re.I)
@@ -1879,6 +1885,8 @@ def review_reasons_for(receipt: ScannedReceipt) -> List[str]:
                          receipt.tax, receipt.total)['reasons'])
     adjustment_issues = []
     extract_items(receipt.text, issues=adjustment_issues)
+    reasons.extend(sorted({r for r in adjustment_issues if r.startswith('unresolved_profile_')}))
+    adjustment_issues=[r for r in adjustment_issues if not r.startswith('unresolved_profile_')]
     if adjustment_issues:
         from .item_evidence import corroborated_missing_adjustments
         if not corroborated_missing_adjustments(receipt, len(adjustment_issues)):
