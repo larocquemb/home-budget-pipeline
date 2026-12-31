@@ -12,8 +12,8 @@ spec:
   initialCooldownPeriod: 60
   minReplicaCount: 1
   # Arsene has 16 physical cores/32 threads and 91 GiB RAM.
-  # Six bounded CPU workers share one GPU service; Longbow retains one worker.
-  maxReplicaCount: 6
+  # Ten workers reserve 20 CPUs / 80 GiB; keep other host service reservations.
+  maxReplicaCount: 10
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
