@@ -1,4 +1,8 @@
 ---
+- name: Update receipt timing and progress dashboards only
+  ansible.builtin.import_tasks: receipt_performance_dashboards.yml
+  tags: [never, monitoring_receipt_performance_dashboards]
+
 - name: Update receipt progress dashboard only
   ansible.builtin.import_tasks: receipt_progress_dashboard.yml
   tags: [never, monitoring_receipt_progress_dashboard]

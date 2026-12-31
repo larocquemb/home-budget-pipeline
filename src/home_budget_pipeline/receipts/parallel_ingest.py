@@ -131,6 +131,7 @@ def _ocr_run_metadata(cache_path: Path) -> dict:
         "cache_version": metadata.get("cache_version"),
         "processed_at": metadata.get("processed_at"),
         "processing_seconds": metadata.get("processing_seconds"),
+        "phase_timings": metadata.get("phase_timings", {}),
         "search_policy": metadata.get("search_policy", "exhaustive"),
         "timings": metadata.get("timings") or {},
         "ocr_passes": metadata["ocr_passes"],
@@ -449,6 +450,9 @@ def _read_or_create_pages(
         for page in cache_pages
     ])
     structured = time.perf_counter()
+    from .performance import cache_phases
+    phase_timings = cache_phases(ocr_passes, layout_extracted - text_extracted,
+                                getattr(layout_pages, 'tesseract_seconds', 0.0), structured - started)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "metadata": {
@@ -461,6 +465,7 @@ def _read_or_create_pages(
             "source_sha256": source_sha256,
             "processed_at": datetime.now(timezone.utc).isoformat(),
             "processing_seconds": round(structured - started, 3),
+            "phase_timings": phase_timings,
             "timings": {
                 "text_extraction_seconds": round(text_extracted - started, 3),
                 "layout_extraction_seconds": round(layout_extracted - text_extracted, 3),
@@ -478,6 +483,7 @@ def _read_or_create_pages(
 
 
 def _parse_scan_cached(path: Path, root: Path, cache_dir: Path, refresh: bool, *, require_cache: bool = False) -> tuple[scan.ScannedReceipt, bool]:
+    processing_started = time.perf_counter()
     source_sha256 = scan.sha256_file(path)
     try:
         source_reference = reference_for(path, root) if root.is_dir() else path.name
@@ -491,6 +497,7 @@ def _parse_scan_cached(path: Path, root: Path, cache_dir: Path, refresh: bool, *
         source_reference,
         **({"require_cache": True} if require_cache else {}),
     )
+    cache_ready_at = time.perf_counter()
     run = _ocr_run_metadata(_cache_path(cache_dir, source_reference, source_sha256))
     with telemetry.span("receipt.parsing", {"receipt.cache.hit": cache_hit}):
         text = scan.merge_page_text(pages)
@@ -542,6 +549,9 @@ def _parse_scan_cached(path: Path, root: Path, cache_dir: Path, refresh: bool, *
     receipt.extraction_confidence = scan.confidence_for(receipt)
     receipt.review_reasons = scan.review_reasons_for(receipt)
     receipt.extraction_status = scan.status_for(receipt)
+    from .performance import receipt_phases
+    receipt.processing_timings = receipt_phases(run, cache_hit, cache_ready_at - processing_started,
+                                               time.perf_counter() - cache_ready_at)
     return receipt, cache_hit
 
 

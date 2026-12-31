@@ -1,0 +1,82 @@
+---
+- name: Select the three existing receipt dashboards
+  ansible.builtin.set_fact:
+    monitoring_receipt_dashboard_updates:
+      - uid: home-budget-dev-progress
+        template: grafana-receipt-progress-dashboard.json.j2
+      - uid: "{{ monitoring_grafana_receipt_dashboard_uid }}"
+        template: grafana-receipt-telemetry-dashboard.json.j2
+      - uid: "{{ monitoring_grafana_ocr_dashboard_uid }}"
+        template: grafana-ocr-performance-dashboard.json.j2
+    monitoring_receipt_dashboard_capture: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
+
+- name: Read current receipt dashboard versions
+  ansible.builtin.uri:
+    url: "{{ monitoring_grafana_url }}/apis/dashboard.grafana.app/v2/namespaces/{{ monitoring_grafana_api_namespace }}/dashboards/{{ item.uid }}"
+    url_username: "{{ monitoring_grafana_admin_user }}"
+    url_password: "{{ monitoring_grafana_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ monitoring_system_root_ca_path }}"
+    validate_certs: true
+    return_content: true
+    status_code: 200
+  loop: "{{ monitoring_receipt_dashboard_updates }}"
+  register: monitoring_receipt_dashboard_current
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Create private controller dashboard backup directory
+  ansible.builtin.file:
+    path: "{{ monitoring_repo_root }}/.validation/grafana-updates/{{ monitoring_receipt_dashboard_capture }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+  when: not ansible_check_mode
+
+- name: Preserve original dashboard definitions before updating
+  ansible.builtin.copy:
+    content: "{{ item.json | to_nice_json }}"
+    dest: "{{ monitoring_repo_root }}/.validation/grafana-updates/{{ monitoring_receipt_dashboard_capture }}/{{ item.item.uid }}.json"
+    mode: "0600"
+    force: false
+  loop: "{{ monitoring_receipt_dashboard_current.results }}"
+  delegate_to: localhost
+  become: false
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Preview receipt dashboard update scope
+  ansible.builtin.debug:
+    msg: "Would reconcile {{ item.item.uid }} in its existing folder; no queues, workers, databases or other dashboards change."
+  loop: "{{ monitoring_receipt_dashboard_current.results }}"
+  loop_control:
+    label: "{{ item.item.uid }}"
+  when: ansible_check_mode
+
+- name: Reconcile only existing receipt dashboard specifications
+  ansible.builtin.uri:
+    url: "{{ monitoring_grafana_url }}/apis/dashboard.grafana.app/v2/namespaces/{{ monitoring_grafana_api_namespace }}/dashboards/{{ item.item.uid }}"
+    method: PUT
+    url_username: "{{ monitoring_grafana_admin_user }}"
+    url_password: "{{ monitoring_grafana_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ monitoring_system_root_ca_path }}"
+    validate_certs: true
+    body_format: json
+    body:
+      apiVersion: dashboard.grafana.app/v2
+      kind: Dashboard
+      metadata:
+        name: "{{ item.item.uid }}"
+        resourceVersion: "{{ item.json.metadata.resourceVersion }}"
+        annotations: "{{ item.json.metadata.annotations }}"
+        labels: "{{ item.json.metadata.labels | default({}) }}"
+      spec: "{{ (lookup('ansible.builtin.template', item.item.template) | from_json).spec }}"
+    status_code: 200
+  vars:
+    monitoring_grafana_home_budget_folder_uid_effective: "{{ item.json.metadata.annotations['grafana.app/folder'] }}"
+  loop: "{{ monitoring_receipt_dashboard_current.results }}"
+  when: not ansible_check_mode
+  no_log: true

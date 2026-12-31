@@ -735,7 +735,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "sum by (worker_host, status) (rate(brownrook_receipt_processed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",status=~\"${status:regex}\"}[$__rate_interval])) * 60",
+                        "expr": "sum by (worker_host, status) (rate(brownrook_receipt_processed_total{environment=~\"${environment:regex}\",service=~\"${service:regex}\",worker_host=~\"${worker_host:regex}\",status=~\"${status:regex}\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * 60",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -771,13 +771,14 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "unit": "short",
+                  "unit": "suffix: receipts/min",
                   "min": 0
                 },
                 "overrides": []
               }
             }
-          }
+          },
+          "description": "Successful worker computations; excludes failed/skipped/unknown attempts. Not unique batch receipt persistence; use the Receipt progress dashboard for committed counts."
         }
       },
       "panel-6": {
@@ -1195,7 +1196,7 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "displayName": "${__field.labels.worker_id} \u2014 ${__field.labels.receipt_name} (${__field.labels.attempt_id})",
+                  "displayName": "${__field.labels.worker_id} — ${__field.labels.receipt_name} (${__field.labels.attempt_id})",
                   "color": {
                     "mode": "palette-classic"
                   },
@@ -1486,7 +1487,7 @@
         "keepTime": false
       },
       {
-        "title": "m4pro \u2014 local",
+        "title": "m4pro — local",
         "type": "link",
         "icon": "",
         "tooltip": "Show receipt processing on m4pro",
@@ -1498,7 +1499,7 @@
         "keepTime": true
       },
       {
-        "title": "Arsene \u2014 K3s",
+        "title": "Arsene — K3s",
         "type": "link",
         "icon": "",
         "tooltip": "Show receipt processing on arsene",

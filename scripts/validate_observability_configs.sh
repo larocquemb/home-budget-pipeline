@@ -71,6 +71,7 @@ grafana_values = {
     "${dpi:regex}": "300",
     "${psm:regex}": "6",
     "${variant:regex}": "grayscale",
+    "${search_policy:regex}": ".*",
     "$__rate_interval": "5m",
     "$__range": "1h",
 }

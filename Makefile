@@ -369,6 +369,13 @@ test-paddle-runtime:
 	$(PYTHON) -m home_budget_pipeline.receipts.ocr_smoke
 
 .PHONY: monitoring-receipt-progress-check monitoring-receipt-progress-apply
+.PHONY: monitoring-receipt-performance-check monitoring-receipt-performance-apply
+monitoring-receipt-performance-check:
+	@$(MONITORING_GITOPS) check --tags monitoring_receipt_performance_dashboards
+
+monitoring-receipt-performance-apply:
+	@$(MONITORING_GITOPS) apply --tags monitoring_receipt_performance_dashboards
+
 monitoring-receipt-progress-check:
 	@$(MONITORING_GITOPS) check --tags monitoring_receipt_progress_dashboard
 

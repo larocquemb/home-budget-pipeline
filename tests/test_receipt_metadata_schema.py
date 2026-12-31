@@ -48,6 +48,7 @@ class ReceiptMetadataSchemaTests(unittest.TestCase):
                     "cache_version",
                     "selection_policy",
                     "search_policy",
+                    "phase_timings",
                     "run_uuid",
                     "source_reference",
                     "source_sha256",

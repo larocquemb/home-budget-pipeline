@@ -700,6 +700,7 @@ class JsonLogFormatter(logging.Formatter):
         "deskew_angle_degrees", "deskew_status",
         "seconds", "search_policy", "device", "shared_cache_hit",
         "page_number", "ocr_passes", "fallback_reasons", "initial_fallback_reasons", "elapsed_seconds",
+        "phase_timings", "shared_gpu_cache_hits",
     )
 
     def format(self, record: logging.LogRecord) -> str:

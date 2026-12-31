@@ -2,6 +2,17 @@
 import math
 import os
 import re
+from contextlib import contextmanager
+import time
+
+
+@contextmanager
+def measure(phases, name):
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        phases[name] = phases.get(name, 0.0) + time.perf_counter() - started
 
 
 def search_policy():

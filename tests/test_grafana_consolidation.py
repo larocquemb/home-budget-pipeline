@@ -93,6 +93,25 @@ def test_private_dashboards_distinguish_execution_hosts():
                     assert 'node=~"${worker_host:regex}"' in q['spec']['query']['spec']['expr']
 
 
+def test_receipt_phase_dashboard_uses_receipt_weighted_means_and_separates_cache_hits():
+    dashboard = json.loads(Path('ops/monitoring/roles/monitoring/templates/grafana-ocr-performance-dashboard.json.j2').read_text())['spec']
+    panels = dashboard['elements']
+    expressions = [q['spec']['query']['spec']['expr']
+                   for q in panels['panel-13']['spec']['data']['spec']['queries']]
+    assert len(expressions) == 11
+    assert all('sum(sum_over_time(' in q and '/ sum(count_over_time(' in q for q in expressions)
+    assert all('cache_hit="false"' in q and 'receipt_processing_timing' in q for q in expressions)
+    assert any('phase_timings.tesseract_layout_seconds' in q for q in expressions)
+    assert any('phase_timings.ocr_checks_seconds' in q for q in expressions)
+    assert any('phase_timings.field_extraction_seconds' in q for q in expressions)
+    cached = panels['panel-11']['spec']['data']['spec']['queries'][0]['spec']['query']['spec']['expr']
+    assert 'cache_hit="true"' in cached
+    throughput = panels['panel-9']['spec']
+    assert throughput['data']['spec']['queries'][0]['spec']['query']['spec']['expr'].endswith('* 60')
+    assert throughput['vizConfig']['spec']['fieldConfig']['defaults']['unit'] == 'suffix: receipts/min'
+    assert any(v['spec']['name'] == 'search_policy' for v in dashboard['variables'])
+
+
 def test_receipt_progress_separates_latest_batch_from_retained_queue_errors():
     template = Path('ops/monitoring/roles/monitoring/templates/grafana-receipt-progress-dashboard.json.j2')
     dashboard = json.loads(template.read_text())['spec']

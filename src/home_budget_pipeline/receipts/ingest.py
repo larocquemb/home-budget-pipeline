@@ -702,8 +702,9 @@ def _ocr_rendered_pages(
                 "receipt.page.processing", {"receipt.page.number": idx + 1},
             )
             candidates: List[OCRCandidate] = []
-            from .ocr_policy import search_policy, fallback_reasons
+            from .ocr_policy import search_policy, fallback_reasons, measure
             policy = search_policy()
+            phase_timings = {}
             rendered = {}
             enhanced_images = {}
             encoded_images = {}
@@ -712,7 +713,8 @@ def _ocr_rendered_pages(
             def image_at(dpi):
                 nonlocal deskew_decision
                 if dpi not in rendered:
-                    image, rotation = deskew(render_page(idx, dpi), deskew_decision)
+                    with measure(phase_timings, 'image_preparation_seconds'):
+                        image, rotation = deskew(render_page(idx, dpi), deskew_decision)
                     deskew_decision = rotation
                     rendered[dpi] = image, rotation
                 return rendered[dpi]
@@ -726,13 +728,16 @@ def _ocr_rendered_pages(
                 preprocessing = {'deskew': rotation}
                 if variant == 'enhanced':
                     if dpi not in enhanced_images:
-                        enhanced_images[dpi] = (_prepare_ocr_image(raw_image, preprocessing=preprocessing),
-                                                preprocessing)
+                        with measure(phase_timings, 'image_preparation_seconds'):
+                            enhanced_images[dpi] = (_prepare_ocr_image(raw_image, preprocessing=preprocessing),
+                                                    preprocessing)
                     image, preprocessing = enhanced_images[dpi]
                 else:
                     image = raw_image
                 if engine == 'paddle':
-                    operation = lambda: _run_paddle_candidate(image, dpi=dpi)
+                    def operation():
+                        with measure(phase_timings, 'paddle_request_seconds'):
+                            return _run_paddle_candidate(image, dpi=dpi)
                     candidate, tracked = _run_traced_ocr_pass(
                         operation, pass_metrics, run_uuid=selected_run_uuid,
                         page=idx + 1, engine=engine, dpi=dpi, psm=psm,
@@ -741,13 +746,17 @@ def _ocr_rendered_pages(
                     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
                         tmp_path = Path(tmp.name)
                     try:
-                        if (dpi, variant) not in encoded_images:
-                            buffer = io.BytesIO()
-                            image.save(buffer, format='PNG')
-                            encoded_images[dpi, variant] = buffer.getvalue()
-                        tmp_path.write_bytes(encoded_images[dpi, variant])
+                        with measure(phase_timings, 'image_preparation_seconds'):
+                            if (dpi, variant) not in encoded_images:
+                                buffer = io.BytesIO()
+                                image.save(buffer, format='PNG')
+                                encoded_images[dpi, variant] = buffer.getvalue()
+                            tmp_path.write_bytes(encoded_images[dpi, variant])
+                        def operation():
+                            with measure(phase_timings, 'tesseract_recognition_seconds'):
+                                return _run_tesseract_candidate(tmp_path, dpi=dpi, psm=psm)
                         candidate, tracked = _run_traced_ocr_pass(
-                            lambda: _run_tesseract_candidate(tmp_path, dpi=dpi, psm=psm),
+                            operation,
                             pass_metrics, run_uuid=selected_run_uuid, page=idx + 1,
                             engine=engine, dpi=dpi, psm=psm, variant=variant,
                             preprocessing=preprocessing)
@@ -759,20 +768,23 @@ def _ocr_rendered_pages(
 
             reasons = []
             initial_reasons = []
+            def evaluate():
+                with measure(phase_timings, 'ocr_checks_seconds'):
+                    return fallback_reasons(candidates)
             if policy == 'paddle-first' and _paddle_ocr_enabled():
                 observe('paddle', 200, 'paddle')
-                reasons = fallback_reasons(candidates)
+                reasons = evaluate()
                 initial_reasons = list(reasons)
                 if reasons and candidates[0].status == 'success' and candidates[0].text.strip():
                     observe('paddle', 300, 'paddle')
-                    reasons = fallback_reasons(candidates)
+                    reasons = evaluate()
                 # Only expand the search while general receipt checks fail.
                 for dpi, psm, variant in ((200, '6', 'raw'), (300, '6', 'enhanced'),
                                           (OCR_HIGH_DETAIL_DPI, OCR_HIGH_DETAIL_PSM, 'high_detail')):
                     if not reasons:
                         break
                     observe('tesseract', dpi, psm, variant)
-                    reasons = fallback_reasons(candidates)
+                    reasons = evaluate()
             if policy == 'exhaustive' or not _paddle_ocr_enabled():
                 # The baseline remains explicitly available. Adaptive recovery
                 # is bounded; unresolved uncertainty remains visible for review.
@@ -783,8 +795,9 @@ def _ocr_rendered_pages(
                     if dpi == 200 and _paddle_ocr_enabled():
                         observe('paddle', dpi, 'paddle')
                 observe('tesseract', OCR_HIGH_DETAIL_DPI, OCR_HIGH_DETAIL_PSM, 'high_detail')
-            reasons = fallback_reasons(candidates) if policy == 'paddle-first' else []
+            reasons = evaluate() if policy == 'paddle-first' else []
             page_tracked = unfinished_passes[-len(candidates):] if pass_metrics is not None else []
+            consensus_started = time.perf_counter()
             with telemetry.span("receipt.consensus.selection", {"receipt.page.number": idx + 1}) as consensus_span:
                 best_text = select_ocr_page(candidates)
                 base = _select_ocr_candidate(candidates)
@@ -815,13 +828,19 @@ def _ocr_rendered_pages(
                 for tracked in page_tracked:
                     telemetry.finish_ocr_pass(*tracked)
                     unfinished_passes.remove(tracked)
+            phase_timings['ocr_checks_seconds'] = phase_timings.get('ocr_checks_seconds', 0) + time.perf_counter() - consensus_started
+            page_elapsed = time.perf_counter() - page_started
+            phase_timings['other_ocr_seconds'] = max(0.0, page_elapsed - sum(phase_timings.values()))
+            for _, metric, _ in page_tracked:
+                if metric.get('selected_base'):
+                    metric['quality']['phase_timings'] = dict(phase_timings)
             pages.append(best_text)
             telemetry.LOG.info('OCR search decision', extra={
                 'event': 'ocr_search_decision', 'search_policy': policy,
                 'page_number': idx + 1, 'ocr_passes': len(candidates),
                 'initial_fallback_reasons': initial_reasons,
                 'fallback_reasons': reasons,
-                'elapsed_seconds': round(time.perf_counter() - page_started, 3),
+                'elapsed_seconds': round(page_elapsed, 3), 'phase_timings': phase_timings,
             })
             telemetry.finish_operation(
                 page_span, {"receipt.page.status": "completed"},
@@ -1002,9 +1021,10 @@ def _align_page_layout(text: str, detected: Sequence[OCRLine]) -> List[OCRLine]:
 
 class OCRPageLayouts(list):
     """Layout rows with the preprocessing actually used for each source page."""
-    def __init__(self, pages, preprocessing):
+    def __init__(self, pages, preprocessing, tesseract_seconds=0.0):
         super().__init__(pages)
         self.preprocessing = preprocessing
+        self.tesseract_seconds = tesseract_seconds
 
 
 def observed_paddle_layouts(pages, observations):
@@ -1037,6 +1057,14 @@ def extract_page_layout(path: Path, pages: Sequence[str], *, observations=()) ->
     """Run one geometry pass and align it with already-selected page text."""
     detected_pages: List[Tuple[OCRLine, ...]] = []
     preprocessing = []
+    tesseract_seconds = 0.0
+    def run_layout(image_path, dpi):
+        nonlocal tesseract_seconds
+        started = time.perf_counter()
+        try:
+            return _run_tesseract_candidate(image_path, dpi=dpi, psm='6').lines
+        finally:
+            tesseract_seconds += time.perf_counter() - started
     reused, retained_metadata = observed_paddle_layouts(pages, observations)
     if len(reused) == len(pages):
         return OCRPageLayouts([reused[i] for i in range(len(pages))],
@@ -1060,7 +1088,7 @@ def extract_page_layout(path: Path, pages: Sequence[str], *, observations=()) ->
                         tmp_path = Path(tmp.name)
                     try:
                         image.save(tmp_path)
-                        detected_pages.append(_run_tesseract_candidate(tmp_path, dpi=300, psm="6").lines)
+                        detected_pages.append(run_layout(tmp_path, 300))
                     finally:
                         tmp_path.unlink(missing_ok=True)
             finally:
@@ -1087,7 +1115,7 @@ def extract_page_layout(path: Path, pages: Sequence[str], *, observations=()) ->
                         tmp_path = Path(tmp.name)
                     try:
                         prepared.save(tmp_path)
-                        detected_pages.append(_run_tesseract_candidate(tmp_path, dpi=0, psm="6").lines)
+                        detected_pages.append(run_layout(tmp_path, 0))
                     finally:
                         tmp_path.unlink(missing_ok=True)
         except Exception:
@@ -1095,7 +1123,7 @@ def extract_page_layout(path: Path, pages: Sequence[str], *, observations=()) ->
     return OCRPageLayouts([
         _align_page_layout(page, detected_pages[index] if index < len(detected_pages) else ())
         for index, page in enumerate(pages)
-    ], preprocessing)
+    ], preprocessing, tesseract_seconds)
 
 
 def normalize_line(line: str) -> str:

@@ -104,6 +104,62 @@ the existing Tesseract candidates remain available for selection.
 
 ## Operations and rollback
 
+### Production worker capacity and receipt timing
+
+Arsene was observed with 16 physical CPU cores, 32 hardware threads, 91 GiB of
+RAM and about 74 GiB available during rollout preparation. The production scaler
+allows up to six Arsene workers, each requesting two CPUs and 8 GiB with a
+four-CPU limit. Longbow retains one fixed worker. Native OCR thread limits keep
+these workers from multiplying into unrestricted CPU pools. KEDA controls actual
+replicas from queue demand; this is a ceiling, not six permanently busy workers.
+
+Grafana retains receipts/minute. The OCR Performance dashboard adds receipt-weighted
+mean processing time, separate Ledger cache-hit time, Tesseract's share of fresh
+receipt time and an exclusive phase breakdown. Phase values sum to each worker's
+measured receipt-processing duration. The breakdown separates image preparation,
+Paddle HTTP requests, Tesseract recognition, Tesseract layout OCR, layout assembly,
+OCR validation/consensus, field extraction/checks, document work and coordination.
+Queue waiting and the collector's later database commit are outside that duration.
+GPU HTTP time includes client/network/server waiting; it is not CUDA kernel time.
+
+Phase timing is logged as `event=receipt_processing_timing`. Historical cache OCR
+cost is not attributed to a new cache-hit request. The dashboard's phase means
+use summed seconds divided by counted receipt events across workers, not an
+unweighted mean of worker averages. New phase panels remain empty until newly
+instrumented workers report; older OCR metrics remain accessible with policy All.
+
+To update only the existing progress, receipt telemetry and OCR dashboards:
+
+```bash
+make monitoring-receipt-performance-check
+make monitoring-receipt-performance-apply
+```
+
+The existing `.env.monitoring` wrapper supplies the monitoring host, trusted CA
+and authentication workflow. It may prompt for the Grafana admin password and
+configured SSH/become credentials. Apply preserves dashboard IDs/folders and
+saves original resources under private `.validation/grafana-updates/` before PUT;
+resource versions protect concurrent dashboard edits. Other dashboards, queues
+and application services are outside this target.
+
+Deploy the application image/manifests before `make ocr-gpu-prod`. Both production
+worker hosts were able to reach the existing Arsene GPU service's authenticated
+health endpoint during preparation. This verifies connectivity, not deployment
+of the new application or a completed production OCR run. The GPU service image
+does not need rebuilding for application policy/timing changes.
+
+For a production full-cache run, first retain the existing cache evidence, then
+use the existing cluster context and run the application command inside a worker:
+
+```bash
+kubectl --context brownrook-k3s1 -n home-budget exec deployment/receipt-worker -- \
+  ledger ocr-cache rebuild --verbose
+```
+
+This queues a new cache-only batch; publication is not completion. Inspect worker
+throughput, distinct batch results saved, failed/unknown outcomes and phase timing
+afterward. Financial corrections are preserved by the existing cache-only workflow.
+
 ### GPU-first receipt processing
 
 With a remote Paddle URL configured, the application defaults to

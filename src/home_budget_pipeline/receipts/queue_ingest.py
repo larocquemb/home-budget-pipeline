@@ -648,6 +648,7 @@ def process_message(message: ReceiptMessage, args) -> str:
 def produce_result_messages(message: ReceiptMessage, args):
     """Run OCR without database access and return durable result events."""
     from .ocr_results import result_messages_for_receipt
+    processing_started = time.perf_counter()
 
     root = Path(args.receipt_root).expanduser().resolve()
     path = message.resolve_source(root)
@@ -726,6 +727,19 @@ def produce_result_messages(message: ReceiptMessage, args):
             else "results_published"
         )
         receipt_trace.finish(status)
+        if hasattr(receipt, 'processing_timings'):
+            from .performance import finish
+            elapsed = time.perf_counter() - processing_started
+            LOG.info('Receipt processing timing', extra={
+                'event': 'receipt_processing_timing', 'elapsed_seconds': elapsed,
+                'phase_timings': finish(receipt.processing_timings, elapsed),
+                'search_policy': (getattr(receipt, 'ocr_run', {}) or {}).get('search_policy', 'exhaustive'),
+                'cache_hit': bool(cache_hit or cache_reused), 'status': status,
+                'batch_id': message.batch_id, 'source_reference': message.source_reference,
+                'shared_gpu_cache_hits': sum(bool(p.get('engine_options', {}).get('shared_cache_hit'))
+                                             for p in (getattr(receipt, 'ocr_run', {}) or {}).get('ocr_passes', [])
+                                             if p.get('variant') != 'geometry'),
+            })
         return WorkerResult(status, events, cache_hit=cache_hit)
 
 

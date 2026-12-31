@@ -36,8 +36,8 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     assert publisher["image"] == worker["image"] == collector["image"]
     assert "latest" not in worker["image"]
     assert worker["resources"] == {
-        "requests": {"cpu": "1", "memory": "8Gi"},
-        "limits": {"cpu": "6", "memory": "8Gi"},
+        "requests": {"cpu": "2", "memory": "8Gi"},
+        "limits": {"cpu": "4", "memory": "8Gi"},
     }
     assert worker_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"] == {
         "nodeSelectorTerms": [{"matchExpressions": [{
@@ -72,7 +72,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
         "name": "receipt-worker",
         "envSourceContainerName": "receipt-worker",
     }
-    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 3)
+    assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 6)
     assert worker_spec["nodeSelector"] == {"kubernetes.io/hostname": "arsene"}
     longbow_deployment = resources["Deployment", "receipt-worker-longbow"]["spec"]
     longbow_spec = longbow_deployment["template"]["spec"]
@@ -156,7 +156,7 @@ def test_worker_pools_share_configuration_and_immutable_images(overlay):
     assert {key: value for key, value in arsene_worker.items() if key != "resources"} == {
         key: value for key, value in longbow_worker.items() if key != "resources"
     }
-    assert arsene_worker["resources"]["limits"]["cpu"] == "6"
+    assert arsene_worker["resources"]["limits"]["cpu"] == "4"
     assert longbow_worker["resources"]["limits"]["cpu"] == "2"
     assert arsene["volumes"] == longbow["volumes"]
     assert longbow["containers"][0]["image"] == publisher["image"]
