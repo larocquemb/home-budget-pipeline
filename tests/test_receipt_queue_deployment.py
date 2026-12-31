@@ -77,7 +77,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     longbow_deployment = resources["Deployment", "receipt-worker-longbow"]["spec"]
     longbow_spec = longbow_deployment["template"]["spec"]
     longbow_worker = longbow_spec["containers"][0]
-    assert longbow_deployment["replicas"] == 1
+    assert longbow_deployment["replicas"] == 2
     assert longbow_spec["nodeSelector"] == {"kubernetes.io/hostname": "longbow"}
     control_plane = resources["Deployment", "receipt-worker-k3s1"]["spec"]
     assert control_plane["replicas"] == 1
@@ -91,7 +91,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
         "limits": {"cpu": "1", "memory": "4Gi"},
     }
     assert longbow_worker["resources"] == {
-        "requests": {"cpu": "1", "memory": "8Gi"},
+        "requests": {"cpu": "1", "memory": "2Gi"},
         "limits": {"cpu": "2", "memory": "8Gi"},
     }
     assert {key: value for key, value in longbow_worker.items() if key != "resources"} == {

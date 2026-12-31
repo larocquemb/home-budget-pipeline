@@ -8,7 +8,7 @@ metadata:
   labels:
     workload: receipt-worker
 spec:
-  replicas: 1
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -92,8 +92,8 @@ spec:
           resources:
             requests:
               cpu: "1"
-              # Reserve the full memory limit so two workers cannot fit Longbow.
-              memory: 8Gi
+              # Shared GPU OCR keeps worker memory low; retain the 8 GiB burst limit.
+              memory: 2Gi
             limits:
               cpu: "2"
               memory: 8Gi
