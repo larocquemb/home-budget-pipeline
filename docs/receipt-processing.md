@@ -372,7 +372,7 @@ Then publish:
 
 ```bash
 kubectl --context brownrook-k3s1 -n home-budget \
-  exec deployment/receipt-worker -- \
+  exec deployment/receipt-worker-arsene -- \
   ledger receipts reprocess '2026-08-14/receipts_20260814_0001.pdf' --verbose
 ```
 
@@ -380,7 +380,7 @@ Follow the consumer's progress separately:
 
 ```bash
 kubectl --context brownrook-k3s1 -n home-budget \
-  logs -f deployment/receipt-worker --tail=100
+  logs -f deployment/receipt-worker-arsene --tail=100
 ```
 
 In [RabbitMQ](https://rabbitmq.brownrook.net), select vhost `receipts` and open
@@ -445,7 +445,7 @@ In K3s, run:
 
 ```bash
 kubectl --context brownrook-k3s1 -n home-budget \
-  exec deployment/receipt-worker -- \
+  exec deployment/receipt-worker-arsene -- \
   ledger ocr-cache rebuild --verbose
 ```
 

@@ -1164,7 +1164,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "last_over_time({namespace=\"home-budget\", environment=~\"${environment:regex}\", node=~\"${worker_host:regex}\", app=~\"receipt-worker|receipt-processor\"} |= \"receipt_processing_state\" | json | event=\"receipt_processing_state\" | attempt_id!=\"\" | keep worker_id,receipt_name,attempt_id,processing_state | unwrap processing_state | __error__=\"\" [30s])",
+                        "expr": "last_over_time({namespace=\"home-budget\", environment=~\"${environment:regex}\", node=~\"${worker_host:regex}\", app=~\"receipt-worker.*|receipt-processor\"} |= \"receipt_processing_state\" | json | event=\"receipt_processing_state\" | attempt_id!=\"\" | keep worker_id,receipt_name,attempt_id,processing_state | unwrap processing_state | __error__=\"\" [30s])",
                         "queryType": "range",
                         "legendFormat": ""
                       }
@@ -1249,7 +1249,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "{namespace=\"home-budget\", environment=~\"${environment:regex}\", node=~\"${worker_host:regex}\", app=~\"receipt-worker|receipt-processor\"}",
+                        "expr": "{namespace=\"home-budget\", environment=~\"${environment:regex}\", node=~\"${worker_host:regex}\", app=~\"receipt-worker.*|receipt-processor\"}",
                         "queryType": "range"
                       }
                     },

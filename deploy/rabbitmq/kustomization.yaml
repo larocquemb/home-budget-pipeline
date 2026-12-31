@@ -5,6 +5,7 @@ resources:
   - rabbitmq.yaml
   - receipt-worker.yaml
   - receipt-worker-longbow.yaml
+  - receipt-worker-k3s1.yaml
   - receipt-worker-scaler.yaml
   - ocr-results-collector.yaml
 patches:
@@ -18,7 +19,7 @@ replacements:
     targets:
       - select:
           kind: Deployment
-          name: receipt-worker
+          name: receipt-worker-arsene
         fieldPaths:
           - spec.template.spec.containers.[name=receipt-worker].image
       - select:
@@ -31,3 +32,8 @@ replacements:
           name: ocr-results-collector
         fieldPaths:
           - spec.template.spec.containers.[name=ocr-results-collector].image
+      - select:
+          kind: Deployment
+          name: receipt-worker-k3s1
+        fieldPaths:
+          - spec.template.spec.containers.[name=receipt-worker].image

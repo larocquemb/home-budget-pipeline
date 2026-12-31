@@ -468,7 +468,7 @@ def test_monitoring_role_completes_receipt_metrics_observability():
     assert '[30s]' in timeline_query['spec']['expr']
     logs = next(panel for panel in dashboard_panels if panel['id'] == 13)
     assert logs['vizConfig']['group'] == 'logs'
-    assert 'receipt-worker|receipt-processor' in _v2_panel_query_models(logs)[0]['query']['spec']['expr']
+    assert 'receipt-worker.*|receipt-processor' in _v2_panel_query_models(logs)[0]['query']['spec']['expr']
     assert any(
         target.get("exemplar") is True
         for panel in dashboard_panels

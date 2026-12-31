@@ -93,7 +93,7 @@ run asynchronously and telemetry initialization errors are contained.
 After deployment:
 
 ```sh
-kubectl -n home-budget rollout status deploy/receipt-worker
+kubectl -n home-budget rollout status deploy/receipt-worker-arsene
 kubectl -n home-budget rollout status deploy/ocr-results-collector
 kubectl -n home-budget logs deploy/ocr-results-collector --tail=100
 ```

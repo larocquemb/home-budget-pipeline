@@ -416,7 +416,7 @@ In another terminal, publish the disposable batch and follow request-correlated
 logs:
 
 ```sh
-kubectl --context brownrook-k3s1 -n home-budget exec deploy/receipt-worker -- \
+kubectl --context brownrook-k3s1 -n home-budget exec deploy/receipt-worker-arsene -- \
   ledger ocr-cache rebuild --missing-only --verbose
 kubectl --context brownrook-k3s1 -n home-budget logs \
   -l workload=receipt-worker --prefix --follow
@@ -451,3 +451,20 @@ To roll back, suspend publishing, drain work/retry queues, and stop workers befo
 restoring the `k8s` deployment target. Preserve broker storage and DLQ contents
 until outstanding failures have been resolved. Use Argo CD's existing GitOps
 pruning workflow to remove resources no longer present in the selected overlay.
+
+## Host-specific receipt workers
+
+Receipt pod names identify their intended host: `receipt-worker-arsene-…`,
+`receipt-worker-longbow-…`, and `receipt-worker-k3s1-…`. Verify actual placement
+with `kubectl --context brownrook-k3s1 -n home-budget get pods -o wide`; the NODE
+column is authoritative. Arsene uses KEDA with one to six workers; Longbow and
+k3s1 each retain one worker. The bounded k3s1 worker requests one CPU and 2 GiB
+and has limits of one CPU and 4 GiB, leaving capacity for control-plane services.
+Other receipt pools continue excluding the control-plane node.
+
+Import `ops/monitoring/dashboards/receipt-worker-capacity.json` into the Home
+Budget Grafana folder for receipts/minute per host/pod, CPU busy and idle cores,
+available memory on all three hosts, and shared GPU utilization. CPU/memory
+usage is distinct from Kubernetes scheduling reservations; inspect both during
+an active batch before increasing concurrency. This dashboard uses existing
+metrics and does not change replicas. Missing telemetry stays missing.

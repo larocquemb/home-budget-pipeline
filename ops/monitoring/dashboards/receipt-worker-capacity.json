@@ -1,0 +1,401 @@
+{
+  "uid": "home-budget-worker-capacity",
+  "title": "Receipt worker capacity",
+  "schemaVersion": 41,
+  "version": 0,
+  "editable": true,
+  "description": "Receipt throughput per actual worker pod and measured CPU/memory headroom for Arsene, Longbow and k3s1. Scheduling requests are a separate constraint.",
+  "tags": [
+    "home-budget",
+    "receipts",
+    "capacity"
+  ],
+  "timezone": "America/Winnipeg",
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Receipts / minute \u2014 all workers",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Successful worker completions including review outcomes. Retries can count again; unique saved receipts are on Receipt progress.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "sum(rate(brownrook_receipt_processed_total{environment=\"production\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * 60",
+          "legendFormat": "All workers",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: receipts/min",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Receipts / minute \u2014 host / worker pod",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Each line is one worker process, joined to its actual Kubernetes pod name. Includes historical pre-rename pods. No per-pod OCR pass double counting.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "sum by (worker_host,instance,job) (rate(brownrook_receipt_processed_total{environment=\"production\",status=~\"cache_results_published|results_published|review_results_published|succeeded|review_required|cache_rebuilt\"}[$__rate_interval])) * on (instance,job) group_left(k8s_pod_name) max by (instance,job,k8s_pod_name) (target_info{k8s_namespace_name=\"home-budget\",k8s_pod_name=~\"receipt-worker.*\"}) * 60",
+          "legendFormat": "{{worker_host}} / {{k8s_pod_name}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: receipts/min",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Host CPU busy",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "(100 * (1 - sum by (host) (rate(ollama_host_cpu_seconds_total{host=\"arsene\",mode=\"idle\"}[$__rate_interval])) / sum by (host) (rate(ollama_host_cpu_seconds_total{host=\"arsene\"}[$__rate_interval])))) or label_replace(100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{instance=~\"(longbow|k3s1).brownrook.net:9100\",mode=\"idle\"}[$__rate_interval]))), \"host\", \"$1\", \"instance\", \"(.*).brownrook.net:9100\")",
+          "legendFormat": "{{host}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Host CPU headroom \u2014 idle logical cores",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Measured idle CPU cores, not Kubernetes unreserved requests or a guaranteed worker count. Arsene: 32 logical CPUs; Longbow and k3s1: 4 each. k3s1 also runs control-plane, database and broker.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "sum by (host) (rate(ollama_host_cpu_seconds_total{host=\"arsene\",mode=\"idle\"}[$__rate_interval])) or label_replace(sum by (instance) (rate(node_cpu_seconds_total{instance=~\"(longbow|k3s1).brownrook.net:9100\",mode=\"idle\"}[$__rate_interval])), \"host\", \"$1\", \"instance\", \"(.*).brownrook.net:9100\")",
+          "legendFormat": "{{host}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: cores",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Host available memory",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Linux MemAvailable, includes reclaimable cache. Not Kubernetes scheduling reservations. Keep reserve for host services, models and receipt memory peaks.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "ollama_host_memory_available_bytes{host=\"arsene\"} or label_replace(node_memory_MemAvailable_bytes{instance=~\"(longbow|k3s1).brownrook.net:9100\"}, \"host\", \"$1\", \"instance\", \"(.*).brownrook.net:9100\")",
+          "legendFormat": "{{host}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Shared GPU utilization \u2014 Arsene",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Host GPU sample; shared with Ollama and Paddle. Short inference bursts can be missed between samples; not proof of GPU queue capacity.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "ollama_gpu_util_percent{host=\"arsene\"}",
+          "legendFormat": "{{host}} / GPU {{gpu_index}}",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "text",
+      "title": "How to judge room for more workers",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 6
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Names are **receipt-worker-arsene**, **receipt-worker-longbow**, and **receipt-worker-k3s1**. Legends show the actual **host / pod** from telemetry, including historical pod names.\n\nCompare CPU headroom and available memory **during an active cold OCR batch**, not after it finishes. CPU requests, memory requests, pod limits and the shared GPU queue all constrain scaling. Use `kubectl --context brownrook-k3s1 describe node <host>` for current Kubernetes reservations; these are not collected into Prometheus yet. Do not infer schedulable worker slots from idle CPU or available RAM alone.\n\nArsene workers request 2 CPU / 8 GiB; Longbow requests 1 CPU / 8 GiB. The single k3s1 worker requests 1 CPU / 2 GiB and is capped at 1 CPU / 4 GiB to leave room for the control plane, PostgreSQL and RabbitMQ. KEDA controls the Arsene pool (1\u20136); this dashboard does not change replica counts."
+      }
+    }
+  ],
+  "links": [
+    {
+      "title": "OCR performance",
+      "url": "/d/home-budget-ocr-performance?var-environment=production",
+      "type": "link"
+    },
+    {
+      "title": "Receipt progress",
+      "url": "/d/home-budget-dev-progress?var-environment=production",
+      "type": "link"
+    },
+    {
+      "title": "Network capacity",
+      "url": "/d/brownrook-network-capacity",
+      "type": "link"
+    }
+  ]
+}
