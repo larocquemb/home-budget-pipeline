@@ -647,3 +647,35 @@ def test_publisher_command_logs_share_exported_trace_and_flush_after_completion(
     assert {row['trace_id'] for row in (started, batch, completed)} == {f'{root.context.trace_id:032x}'}
     assert {row['span_id'] for row in (started, batch, completed)} == {f'{root.context.span_id:016x}'}
     assert flushes == [1]
+
+
+@pytest.mark.parametrize('configured', [False, True])
+def test_resume_retained_alloy_does_not_restart_receipt_workers(tmp_path, monkeypatch, configured):
+    import runpy
+    import sys
+    root = tmp_path / 'repo'
+    script = root / 'scripts/local_telemetry.py'
+    script.parent.mkdir(parents=True)
+    script.write_text((ROOT / 'scripts/local_telemetry.py').read_text())
+    if configured:
+        agent = root / '.local-services/telemetry/agent.env'
+        agent.parent.mkdir(parents=True)
+        agent.write_text('retained configuration')
+    calls = []
+    services = SimpleNamespace(NAMES=None)
+    services.main = lambda: calls.append((services.NAMES, tuple(sys.argv[1:])))
+    monkeypatch.setitem(sys.modules, 'receipt_services', services)
+    # Resume must not read monitoring secrets, rewrite settings or recopy PKI.
+    def unexpected_prepare(*args):
+        pytest.fail('resume attempted to reconfigure telemetry')
+    monkeypatch.setitem(sys.modules, 'postgres_credentials', SimpleNamespace(read_env=unexpected_prepare))
+    monkeypatch.setattr(sys, 'argv', [str(script), 'resume'])
+    if configured:
+        runpy.run_path(str(script), run_name='__main__')
+        assert calls == [(('alloy',), ('start',))]
+        assert agent.read_text() == 'retained configuration'
+    else:
+        with pytest.raises(SystemExit) as error:
+            runpy.run_path(str(script), run_name='__main__')
+        assert error.value.code == 2
+        assert calls == []
