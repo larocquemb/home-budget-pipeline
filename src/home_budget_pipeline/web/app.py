@@ -101,11 +101,21 @@ def _post_ocr_text(evidence: dict, expense: Optional[dict]) -> str:
     lines.append("")
     lines.append("Line items:")
     if items:
-        grouped: dict[tuple, list] = {}
+        from ..receipts.item_codes import item_identity
+        grouped: dict[tuple, dict] = {}
+        source_items=(evidence.get('raw_payload') or {}).get('items') or ()
+        source_text=evidence.get('raw_text') or (evidence.get('raw_payload') or {}).get('ocr_text')
         for item in items:
-            name = clean_extracted_item_name(str(item.get("item_name") or ""))
-            grouped.setdefault((item.get("department"), name), []).append(item.get("line_total"))
-        for (department, name), amounts in grouped.items():
+            identity=item_identity(item,extracted_merchant,source_items,source_text)
+            name = clean_extracted_item_name(identity['receipt_item_name'])
+            code=identity['product_code']
+            try:unit=Decimal(str(item.get('line_total')))
+            except InvalidOperation:unit=None
+            key=(item.get('department'),code or name,unit if code else None)
+            group=grouped.setdefault(key,{'name':name,'code':code,'amounts':[]})
+            group['amounts'].append(item.get('line_total'))
+        for (department, _, _), group in grouped.items():
+            name,code,amounts=group['name'],group['code'],group['amounts']
             try:
                 numeric = [Decimal(str(amount)) for amount in amounts if amount is not None]
                 amount = sum(numeric, Decimal("0")) if len(numeric) == len(amounts) else ""
@@ -113,7 +123,8 @@ def _post_ocr_text(evidence: dict, expense: Optional[dict]) -> str:
                 amount = ""
             suffix = f" ({len(amounts)} entries combined)" if len(amounts) > 1 else ""
             label = f" [{department}]" if department else ""
-            lines.append(f"- {name}{label}: {amount}{suffix}")
+            code_label=f'[{code}] ' if code else ''
+            lines.append(f"- {code_label}{name}{label}: {amount}{suffix}")
     else:
         lines.append("(none extracted)")
     return "\n".join(lines)
@@ -712,7 +723,8 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
             for category in categories
         )
         item_rows.append(f"""<tr>
-<td>{esc(item.get('item_name'))}</td>
+<td>{esc(item.get('product_code'))}</td>
+<td>{esc(item.get('receipt_item_name') or item.get('item_name'))}</td>
 <td>{esc(item.get('department'))}</td>
 <td><form class="item-description-form" data-item-id="{esc(item.get('expense_item_id'))}"><input name="product_description" value="{esc(item.get('product_description'))}" placeholder="Additional description"><input name="product_url" type="url" value="{esc(item.get('product_url'))}" placeholder="Merchant product URL"><button type="submit">Save</button><small class="description-save-status muted"></small>{f'<br><a href="{esc(item.get("product_url"))}" target="_blank" rel="noopener">View product</a>' if item.get('product_url') else ''}</form></td>
 <td>{category_control(item,categories,form_class='category-override-form')}</td>
@@ -722,7 +734,7 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{esc(item.get('category_confidence'))}</td>
 </tr>""")
     detail += "<h2>Line items</h2>" + category_toolbar() + """<table><thead><tr>
-<th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Amount</th><th>Category source</th><th>Confidence</th>
+<th>Product code</th><th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Amount</th><th>Category source</th><th>Confidence</th>
 </tr></thead><tbody>""" + "".join(item_rows) + """</tbody></table>
 <script>
 for (const form of document.querySelectorAll('.item-description-form')) {

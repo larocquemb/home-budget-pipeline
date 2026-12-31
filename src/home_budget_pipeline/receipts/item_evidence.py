@@ -8,7 +8,7 @@ from ..receipt_ocr_alternatives import align, unique_ordered_matches
 from . import ingest as scan
 from .departments import HEADING
 
-POLICY = 'ordered-item-price-evidence-v5'
+POLICY = 'ordered-item-price-evidence-v6'
 MIN_PRICE_CONFIDENCE = 90
 PRICE_CONFIDENCE_MARGIN = 15
 PRICE_ONLY = re.compile(r'-?\$?\s*\d[\d ,.]*-?\s*[A-Z]{0,2}', re.I)
@@ -118,12 +118,17 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
                       and scan._line_key(product_name(lines[i]) or '') == key),None)
         if found is None:
             continue
+        printed_prices=list(scan.MONEY_RE.finditer(lines[found]))
+        gross=scan.parse_money(printed_prices[-1].group(0)) if printed_prices else scan.parse_money(lines[found])
         result.append(dict(name=item.item_name,amount=Decimal(str(item.line_total)),
                            line_number=found+1,money_line_number=spatial_money_lines.get(found+1,money_lines.get(found,found)+1),
                            spatial_price=found+1 in spatial_money_lines,
-                           currency='$' in lines[found],text=lines[found],gross=scan.parse_money(lines[found])))
+                           currency='$' in lines[found],text=lines[found],gross=gross))
         if found+1 in quantity_details:
             result[-1].update(quantity_details[found+1])
+        if not result[-1].get('product_code'):
+            codes=set(re.findall(r'(?<!\d)\d{8,14}(?!\d)',item.item_name))
+            if len(codes)==1:result[-1]['product_code']=codes.pop()
         start=found+1
     weight_detail=re.compile(r'^(\d+(?:\.\d+)?)\s*(kg|lb)\s*@\s*\$?\s*(\d+\.\d{2})\s*/\s*\2\b',re.I)
     for row in result:
@@ -149,6 +154,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
             result.append(dict(name=name,amount=calculated,line_number=i+1,money_line_number=i+2,
                 currency='$' in lines[i+1],text=line+' | '+lines[i+1],gross=calculated,
                 kind='quantity_check',quantity=match['quantity'],unit_price=match['price']))
+            codes=set(re.findall(r'(?<!\d)\d{8,14}(?!\d)',name))
+            if len(codes)==1:result[-1]['product_code']=codes.pop()
         result.sort(key=lambda r:r['line_number'])
     if placeholders and result:
         occupied={r['line_number'] for r in result}
@@ -185,16 +192,39 @@ def unit_price_rows(text):
     return result
 
 
+def identity_name(row):
+    name=row['name'];code=row.get('product_code')
+    if code:
+        name=re.sub(r'(?<!\d)'+re.escape(code)+r'(?!\d)',' ',name)
+    return ' '.join(name.strip(' .§|,:;_-').split())
+
+
 def contextual_matches(base, readings):
-    matches=align([r['name'] for r in base],[r['name'] for r in readings])
+    weights=[]
+    for a in base:
+        row=[]
+        for b in readings:
+            x,y=identity_name(a),identity_name(b)
+            score=SequenceMatcher(None,scan._line_key(x),scan._line_key(y)).ratio()
+            left,right=a.get('product_code'),b.get('product_code')
+            if left and right:
+                weight=3+score if left==right and score>=.6 else 0
+            else:
+                weight=1+score if scan._ocr_lines_match(x,y) else 0
+            row.append(weight)
+        weights.append(row)
+    matches=unique_ordered_matches(weights)
     anchors=sorted(matches.items())
     for (left,other_left),(right,other_right) in zip(anchors,anchors[1:]):
         missing=[i for i in range(left+1,right) if base[i]['amount'] is not None]
         other_missing=list(range(other_left+1,other_right))
         if len(missing)==len(other_missing)==1:
             i,j=missing[0],other_missing[0]
-            a=re.sub('[^a-z]','',base[i]['name'].lower())
-            b=re.sub('[^a-z]','',readings[j]['name'].lower())
+            if (base[i].get('product_code') and readings[j].get('product_code')
+                    and base[i]['product_code']!=readings[j]['product_code']):
+                continue
+            a=re.sub('[^a-z]','',identity_name(base[i]).lower())
+            b=re.sub('[^a-z]','',identity_name(readings[j]).lower())
             if SequenceMatcher(None,a,b).ratio()>=.6:
                 matches[i]=j
     # Unit checks are never replacement rows. A clipped edge description may
@@ -253,12 +283,36 @@ def resolve(pages, observations, *, layout_pages=()):
                             and (reading[right].get('kind')!='unit_price_check'
                                  or candidate[left].get('spatial_price'))):
                         supported.add(left)
+                # A repeated, same-price SKU is not ambiguous by ordinal when
+                # another engine prints the same number of named stock rows
+                # and independently reads that common price. Keep differing
+                # prices or missing occurrences unresolved.
+                groups=defaultdict(list)
+                for index,row in enumerate(candidate):
+                    if row.get('product_code') and row['amount'] is not None:
+                        groups[row['product_code']].append(index)
+                for code,indexes in groups.items():
+                    values={candidate[i]['amount'] for i in indexes}
+                    if len(indexes)<2 or len(values)!=1:
+                        continue
+                    target=next(iter(values))
+                    if not any(r.get('product_code')==code and r['amount']==target for r in reading):
+                        continue
+                    label=identity_name(candidate[indexes[0]])
+                    occurrences=0
+                    for line in (p.get('text') or p.get('extracted_text') or '').splitlines():
+                        if re.match(r'^\s*(?:sub\s*total|total)\b',line,re.I):break
+                        if not re.search(r'(?<!\d)'+re.escape(code)+r'(?!\d)',line):continue
+                        a=re.sub('[^a-z]','',label.lower())
+                        b=re.sub('[^a-z]','',line.lower())
+                        if a and SequenceMatcher(None,a,b).ratio()>=.8:occurrences+=1
+                    if occurrences>=len(indexes):supported.update(indexes)
             return supported
         alternatives=[]
         for p, reading in sources[page_number]:
             if (not p.get('engine') or not p.get('run_uuid') or len(reading)<2
                     or (len(reading)==len(base) and (all(r['amount'] is not None for r in base)
-                        or not any(r.get('kind') in {'printed_quantity_extension','printed_group_quantity_allocation','printed_net_price'} for r in reading)))):
+                        or not any(r.get('kind') in {'printed_quantity_extension','printed_group_quantity_allocation','printed_net_price','printed_stock_column'} for r in reading)))):
                 continue
             corroborated=supported_rows(reading,p['engine'],p['run_uuid'])
             if len(corroborated)!=len(reading):
@@ -269,7 +323,7 @@ def resolve(pages, observations, *, layout_pages=()):
                 counts=defaultdict(int)
                 for row in sequence:
                     if row['amount'] is not None:
-                        counts[scan._line_key(row['name'])]+=1
+                        counts[scan._line_key((row.get('product_code') or '')+' '+identity_name(row))]+=1
                 return counts
             counts=multiplicities(reading)
             def repeat_count(name):
@@ -301,8 +355,21 @@ def resolve(pages, observations, *, layout_pages=()):
             best=max(a[0] for a in alternatives)
             winners=[a for a in alternatives if a[0]==best]
             signatures={tuple((scan._line_key(r['name']),r['amount']) for r in a[2]) for a in winners}
-            if len(signatures)==1:
-                _,base_observation,_=winners[0]
+            def equivalent(left,right):
+                for a,b in zip(left,right):
+                    same_code=a.get('product_code') and a.get('product_code')==b.get('product_code')
+                    if (a['amount']!=b['amount'] or (a.get('product_code') and b.get('product_code') and not same_code)
+                            or (not same_code and number_signature(identity_name(a))!=number_signature(identity_name(b)))):
+                        return False
+                    x,y=(re.sub('[^a-z]','',identity_name(r).lower()) for r in (a,b))
+                    if x!=y and (min(len(x),len(y))<6 or SequenceMatcher(None,x,y).ratio()<(.6 if same_code else .8)):
+                        return False
+                return True
+            representative=max(winners,key=lambda a:(a[1].get('quality') or {}).get('mean_confidence') or 0)
+            equivalent_names=all(equivalent(a[2],representative[2]) for a in winners)
+            if len(signatures)==1 or equivalent_names:
+                chosen=max(winners,key=lambda a:(a[1].get('quality') or {}).get('mean_confidence') or 0)
+                _,base_observation,_=chosen
                 page=base_observation.get('text') or base_observation.get('extracted_text')
                 provenance=base_observation.get('provenance') or {}
                 if isinstance(provenance,str):
@@ -445,7 +512,7 @@ def collapse_page_overlap(decisions):
     for number,current in sorted(pages.items()):
         previous=[d for d in retained if d['page_number']==number-1]
         overlap=0
-        for count in range(2,min(len(previous),len(current),16)+1):
+        for count in range(2,min(len(previous),len(current))+1):
             left,right=previous[-count:],current[:count]
             ratios=[SequenceMatcher(None,re.sub('[^a-z0-9]','',a['item_name'].lower()),
                                         re.sub('[^a-z0-9]','',b['item_name'].lower())).ratio()

@@ -1416,8 +1416,9 @@ def extract_merchant_store(text: str, merchant_hint: Optional[str] = None, *, ob
 
 def _store_header_lines(text):
     result = []
-    for raw in text.splitlines()[:12]:
+    for raw in text.splitlines()[:40]:
         line = normalize_line(raw)
+        line = re.sub(r"(?<=[A-Za-z])\s*['’]\s*(?=[A-Za-z])", "'", line)
         if TESSERACT_TSV_ROW_RE.search(line):
             break
         # Repair spacing inside a known street suffix, without changing names
@@ -1427,6 +1428,8 @@ def _store_header_lines(text):
                           lambda m:re.sub(r'\s+','',m[0]),line,flags=re.I)
         if re.match(r'^(?:bill\s*to\b|ship\s*to\b|sold\s*to\b|customer\s+(?:name|address)\b|member\b|loyalty\b|served\s+by\b|subtotal\b|total(?:\s*[:$]|\s+\d|\s*$))', line, re.I):
             break
+        if re.search(r'(?:\s|^)\$?-?\d[\d,]*\.\d{2}\s*[/ ]*[A-Z]{0,3}$',line,re.I):
+            break
         result.append(line)
     return result
 
@@ -1435,7 +1438,7 @@ def _store_street_line(line):
     if MONEY_RE.search(line):
         return False
     unit = r"(?:(?:unit|suite|apt)\s*#?\s*[A-Za-z0-9]+\s*[-/,]\s*)?"
-    number = r"(?:\d{1,5}\s*[-/]\s*)?\d{1,6}[A-Za-z]?\s+"
+    number = r"#?\s*(?:\d{1,5}\s*[-/]\s*)?\d{1,6}[A-Za-z]?\s+"
     street = (r"[^@\n]{2,100}\b"
         r"(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|way|court|ct|parkway|pkwy|highway|hwy|crescent|cres|place|pl|trail)"
         r"\.?\s*(?:[NSEW]{1,2}\s*)?(?:(?:[-,]\s*)?(?:unit|suite|apt)\s*#?\s*[A-Za-z0-9-]+)?")
@@ -1797,7 +1800,7 @@ def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[Scan
                 name = previous
         if len(re.sub(r"[^A-Za-z]", "", name)) < 2:
             continue
-        amount = parse_money(line)
+        amount = parse_money(last.group(0)) if not re.match(r'^\s*(?:\d+\s+)?(?:regular|premium|diesel|unleaded)\b',line,re.I) else parse_money(line)
         if amount is not None:
             items.append(ScannedItem(name, amount))
             adjustment_target = items[-1]

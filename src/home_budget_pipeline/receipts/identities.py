@@ -118,7 +118,7 @@ def run(args):
                 cache_root=getattr(args,'ocr_cache',None), uri_prefix=getattr(args,'artifact_uri_prefix',None)))
             row['ocr_observations'] = [
                 {'text':p['extracted_text'],'page_number':p['page_number'],'status':p['status'],
-                 'run_uuid':str(p['run_uuid']),'pass_id':p['pass_id']}
+                 'run_uuid':str(p['run_uuid']),'pass_id':p['pass_id'],'engine':p.get('engine')}
                 for p in passes if p.get('extracted_text')
             ]
         plan = identity_plan(rows, fields=fields)

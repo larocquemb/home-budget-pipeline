@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 
 MONEY=r'\$?\d+[.,]\d{2}'
-ROW=re.compile(r'\s*\d{5,14}\s+(\d+|[Il])\s*ea\s+('+MONEY+r')\s+('+MONEY+r')\s*',re.I)
+ROW=re.compile(r'\s*(?P<stock>\d{5,14})\s+(?P<quantity>\d+|[Il])\s*ea\s+(?P<unit>'+MONEY+r')\s+(?P<net>'+MONEY+r')\s*',re.I)
 
 
 def normalize(lines):
@@ -16,8 +16,8 @@ def normalize(lines):
         if not match or not i:continue
         name=lines[i-1].strip()
         if len(re.findall(r'[A-Za-z]{2,}',name))<2 or re.search(r'\d+[.,]\d{2}|\b(?:total|tax|loyalty|discount|off)\b',name,re.I):continue
-        qty=int(match[1]) if match[1].isdigit() else 1
-        unit,net=money(match[2]),money(match[3])
+        qty=int(match['quantity']) if match['quantity'].isdigit() else 1
+        unit,net=money(match['unit']),money(match['net'])
         discounts=[]
         for j in range(i+1,min(i+5,len(lines))):
             adjustment=re.search(r'[-~]\s*('+MONEY+r')\s*$',lines[j])
@@ -27,5 +27,5 @@ def normalize(lines):
         if qty<=0 or qty*unit-sum((amount for _,amount in discounts),Decimal(0))!=net:continue
         result[i-1]=name+f' {net:.2f}';result[i]=''
         for j,_ in discounts:result[j]=''
-        details[i]={'money_line_number':i+1,'kind':'printed_net_price','quantity':str(qty),'unit_price':str(unit)}
+        details[i]={'money_line_number':i+1,'kind':'printed_net_price','quantity':str(qty),'unit_price':str(unit),'product_code':match['stock']}
     return result,details

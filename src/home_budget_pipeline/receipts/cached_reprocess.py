@@ -26,6 +26,11 @@ def run(args):
         if str(namespace) != summary['request_id']:
             raise ValueError('request_id must be a canonical UUID')
         prefix = args.source_prefix
+        references=set(getattr(args,'source_references',None) or ())
+        for reference in references:
+            if (not reference or PurePosixPath(reference).is_absolute() or '\\' in reference
+                    or any(part in {'','.','..'} for part in reference.split('/'))):
+                raise ValueError('source-reference must be a relative source file')
         if prefix:
             if (PurePosixPath(prefix).is_absolute() or '\\' in prefix
                     or any(part in {'', '.', '..'} for part in prefix.rstrip('/').split('/'))):
@@ -37,16 +42,22 @@ def run(args):
         cache = Path(args.ocr_cache).expanduser().resolve()
         topology = ResultTopology()
         candidates = []
+        discovered=set()
         # Discover active inputs, so deleted sources and orphan caches never publish.
         for path in sorted(discover_sources(root)):
             reference = reference_for(path, root)
             if not reference.startswith(prefix):
                 continue
+            if references and reference not in references:
+                continue
+            discovered.add(reference)
             summary['selected'] += 1
             if not queue._cache_path(cache, reference, '0' * 64).is_file():
                 summary['missing_cache'] += 1
                 continue
             candidates.append((path, reference))
+        for missing in sorted(references-discovered):
+            summary['failed'].append({'source_reference':missing,'error':'Selected source is unavailable'})
         for path, reference in candidates:
             message = None
             try:

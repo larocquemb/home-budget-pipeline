@@ -19,8 +19,10 @@ def normalize(text):
     """
     from .net_price_blocks import normalize as normalize_net_prices
     from .stock_blocks import normalize as normalize_stock_blocks
+    from .stock_columns import normalize as normalize_stock_columns
     lines,details=normalize_net_prices(text.split('\n'))
-    lines,stock_details=normalize_stock_blocks(lines);details.update(stock_details);original=list(lines)
+    lines,stock_details=normalize_stock_blocks(lines);details.update(stock_details)
+    lines,column_details=normalize_stock_columns(lines);details.update(column_details);original=list(lines)
     def money(value):
         return Decimal(re.sub(r'[^\d.,-]','',value).replace(',','.'))
     def header(index):

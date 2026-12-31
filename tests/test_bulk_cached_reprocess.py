@@ -147,3 +147,15 @@ def test_preview_never_records_batch_or_work(inputs,monkeypatch):
     monkeypatch.setattr(queue_ingest.receipt_lineage,'start_batch',unexpected)
     monkeypatch.setattr(queue_ingest.receipt_lineage,'record',unexpected)
     assert bulk.run(args())==0
+
+
+def test_explicit_active_reference_selection_does_not_refresh_other_inputs(inputs,capsys):
+    add,args=inputs
+    add('a.pdf');add('other.pdf');add('electronic/b.pdf')
+    assert bulk.run(args('--source-reference','a.pdf','--source-reference','electronic/b.pdf'))==0
+    report=json.loads(capsys.readouterr().out)
+    assert report['selected']==report['eligible']==2
+    assert {row['source_reference'] for row in report['receipts']}=={'a.pdf','electronic/b.pdf'}
+    assert bulk.run(args('--source-reference','unavailable.pdf'))==1
+    report=json.loads(capsys.readouterr().out)
+    assert report['failed'][0]['error']=='Selected source is unavailable'

@@ -5,8 +5,8 @@ from collections import defaultdict
 PHONE = re.compile(r'(?<!\d)(?:\+?1[ .-]?)?\(?([2-9]\d{2})\)?[ .-]+([2-9]\d{2})[ .-]+(\d{4})(?!\d)')
 LOCAL_PHONE = re.compile(r'(?:\s*(?:phone|telephone|tel)\s*[:#]?\s*)?([2-9]\d{2})-(\d{4})',re.I)
 COMPACT_PHONE = re.compile(r'(?:\s*(?:phone|telephone|tel)\s*[:#]?\s*)?(?:1)?([2-9]\d{2})([2-9]\d{2})(\d{4})',re.I)
-RT = re.compile(r'(?<!\d)(\d{3}[ -]?\d{3}[ -]?\d{3})\s*[- ]?RT\s*(\d{4})(?!\d)', re.I)
-GST_NUMBER = re.compile(r'^\s*(?:GST(?:\s*/\s*HST)?|HST)\s*(?:REG(?:ISTRATION)?\.?\s*)?(?:#|NO\.?|NUMBER|:)\s*:?\s*(\d{3}[ -]?\d{3}[ -]?\d{3})\s*$', re.I)
+RT = re.compile(r'(?<!\d)((?:\d[ -]*){8}\d)\s*[- ]?RT\s*(\d{4})(?!\d)', re.I)
+GST_NUMBER = re.compile(r'^\s*(?:GST(?:\s*/\s*HST)?|HST)\s*(?:REG(?:ISTRATION)?\.?\s*)?(?:#|NO\.?|NUMBER|:)?\s*:?\s*((?:\d[ -]*){8}\d)\s*$', re.I)
 
 
 def phone_evidence(text, observations=()):

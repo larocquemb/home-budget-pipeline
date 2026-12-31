@@ -202,3 +202,39 @@ def test_api_recovers_segmented_stock_code_without_changing_item_or_category():
     assert item['product_code']=='123-4567-8'
     assert item['item_name']=='Example Widget' and item['budget_category']=='Gifts'
     assert 'product_code' not in stored
+
+
+def test_stock_code_from_verified_quantity_net_columns_is_separate_from_gtin():
+    item={'item_name':'Example Cardigan','line_total':'12.00'}
+    text='Item Qty Price Amount\nExample Cardigan\n12345678 1 ea 30.00 12.00\n60% Off -18.00'
+    identity=item_identity(item,'Example',receipt_text=text)
+    assert identity['product_code']=='12345678' and identity['product_code_kind']=='printed_stock'
+    assert item_identity({**item,**identity},'Example')['product_code']=='12345678'
+    assert item_identity(item,'Example',receipt_text=text.replace('18.00','17.00'))['product_code'] is None
+
+
+@pytest.mark.parametrize('reading', ['Example Widget 123456789010','123456789010 Example Widget'])
+def test_printed_stock_column_is_price_bound_without_repairing_barcode_digits(reading):
+    item={'item_name':reading,'line_total':'5.00'}
+    identity=item_identity(item,'Example',receipt_text=reading+' $5.00 E')
+    assert identity['product_code']=='123456789010'
+    assert identity['product_code_kind']=='printed_stock'
+    assert identity['receipt_item_name']=='Example Widget'
+    assert item_identity({**item,**identity},'Example')['receipt_item_name']=='Example Widget'
+    assert item_identity(item,'Example',receipt_text=reading+' $6.00 E')['product_code'] is None
+    assert item['item_name']==reading
+
+
+def test_valid_trailing_gtin_is_preserved_without_source_text():
+    identity=item_identity({'item_name':'Example Widget 4006381333931'},'Example')
+    assert identity['product_code']=='4006381333931' and identity['receipt_item_name']=='Example Widget'
+
+
+@pytest.mark.parametrize('field,code',[('sku','AB-1234'),('asin','B012345678'),('item_code','0012345'),('product_code','P/1234')])
+def test_explicit_electronic_codes_work_across_merchants_with_exact_association(field,code):
+    item={'item_name':'Example Widget','line_total':'5.00'}
+    source={'item_name':'Example Widget','line_total':5,field:code}
+    assert item_identity(item,'Example',source_items=[source])['product_code']==code
+    assert item_identity({**item,'line_total':6},'Example',source_items=[source])['product_code'] is None
+    conflict={**source,field:'OTHER-123'}
+    assert item_identity(item,'Example',source_items=[source,conflict])['product_code'] is None

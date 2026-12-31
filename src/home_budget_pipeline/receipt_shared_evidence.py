@@ -44,7 +44,8 @@ def verified_pass_text(artifact, document, passes, *, cache_root=None, uri_prefi
     metadata = json.loads(data)['metadata']
     if str(metadata.get('run_uuid')) != str(artifact['run_uuid']):
         raise CacheEvidenceError('cache_run_mismatch')
-    if metadata.get('source_sha256') != document['source_sha256'] or metadata.get('source_reference') != document['source_reference']:
+    references={document['source_reference'],*document.get('source_reference_aliases',())}
+    if metadata.get('source_sha256') != document['source_sha256'] or metadata.get('source_reference') not in references:
         raise CacheEvidenceError('cache_source_mismatch')
     cached = metadata['ocr_passes']
     by_id = {entry['pass_id']: entry for entry in cached}
@@ -61,6 +62,30 @@ def verified_pass_text(artifact, document, passes, *, cache_root=None, uri_prefi
             raise CacheEvidenceError('cache_pass_text_missing')
         recovered[p['pass_id']] = entry['text']
     return recovered
+
+
+def relocated_document(conn, document):
+    """Recognize only recorded, source-hash-bound relocation chains."""
+    rows=conn.execute('''SELECT source_reference,payload FROM lineage.receipt_events
+        WHERE source_sha256=%s AND payload->>'event' IN
+        ('receipt_source_relocated','receipt_source_reconciled') ORDER BY occurred_at,id''',
+        (document['source_sha256'],)).fetchall()
+    links=[]
+    for row in rows:
+        payload=row['payload'] or {}
+        if payload.get('event')=='receipt_source_relocated':
+            verified=payload.get('source_sha256')==document['source_sha256']
+        else:
+            verified=((payload.get('before') or {}).get('source_sha256')==document['source_sha256']
+                      and payload.get('after_source_archived') is False)
+        if verified and row.get('source_reference') and payload.get('after_reference'):
+            links.append((row['source_reference'],payload['after_reference']))
+    references={document['source_reference']}
+    for _ in range(len(links)):
+        references.update(old for old,new in links if new in references)
+    if len(references)==1:
+        return None
+    return {**document,'source_reference_aliases':sorted(references)}
 
 
 def recover_pass_text(conn, documents, passes, *, cache_root=None, uri_prefix=None):
@@ -81,11 +106,30 @@ def recover_pass_text(conn, documents, passes, *, cache_root=None, uri_prefix=No
         selected = [p for p in passes if str(p['run_uuid']) == run and p.get('variant') != 'geometry']
         try:
             options = {k:v for k,v in {'cache_root':cache_root,'uri_prefix':uri_prefix}.items() if v is not None}
-            text = verified_pass_text(artifact, by_document[selected[0]['evidence_id']], selected, **options)
+            document=by_document[selected[0]['evidence_id']]
+            resolved=artifact
+            try:
+                text = verified_pass_text(artifact, document, selected, **options)
+            except (FileNotFoundError,CacheEvidenceError) as exc:
+                if isinstance(exc,CacheEvidenceError) and str(exc)!='cache_source_mismatch':
+                    raise
+                moved=relocated_document(conn,document)
+                if not moved:
+                    raise
+                from .receipts.parallel_ingest import _cache_path
+                root=Path(cache_root or os.getenv('HOME_BUDGET_OCR_CACHE','/data/receipts/derived/ocr-cache')).resolve()
+                prefix=(uri_prefix or os.getenv('OCR_ARTIFACT_URI_PREFIX','pvc://receipt-ocr')).rstrip('/')
+                current=_cache_path(root,document['source_reference'],document['source_sha256'])
+                resolved={**artifact,'uri':prefix+'/'+current.relative_to(root).as_posix()}
+                # Size, hash, run, source hash and individual pass checks remain
+                # mandatory, even after an audited path change.
+                text=verified_pass_text(resolved,moved,selected,**options)
             for p in selected:
                 if p['pass_id'] in text:
                     p['extracted_text'] = text[p['pass_id']]
                     p['text_artifact'] = {key: artifact[key] for key in ('uri', 'sha256')}
+                    if resolved['uri']!=artifact['uri']:
+                        p['text_artifact']['resolved_uri']=resolved['uri']
         except Exception as exc:
             errors.append({'run_uuid': run, 'reason': str(exc) if isinstance(exc, CacheEvidenceError) else 'cache_read_failed',
                            'error_type': type(exc).__name__})
