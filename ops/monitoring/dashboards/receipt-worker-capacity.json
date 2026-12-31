@@ -18,6 +18,111 @@
   },
   "panels": [
     {
+      "id": 15,
+      "type": "stat",
+      "title": "Ready receipt workers \u2014 per node",
+      "description": "Live Kubernetes pod readiness, sampled every 15 seconds. Excludes terminating and non-Running pods. Zero means a successful inventory found no Ready workers on that node; unavailable inventory produces no count. Samples older than 45 seconds are hidden.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 18,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (worker_node) (brownrook_receipt_workers_ready{environment=\"production\",worker_node=~\".+\"}) and on () (max(brownrook_receipt_worker_inventory_available_ratio{environment=\"production\"}) == 1) and on () (max(brownrook_receipt_worker_inventory_checked_seconds{environment=\"production\"}) > time() - 45)",
+          "legendFormat": "{{worker_node}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Worker inventory available",
+      "description": "1 = latest Kubernetes inventory succeeded; 0 = failed. No data means the observer or telemetry path is unavailable. Samples older than 45 seconds are hidden.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(brownrook_receipt_worker_inventory_available_ratio{environment=\"production\"}) and on () (max(brownrook_receipt_worker_inventory_checked_seconds{environment=\"production\"}) > time() - 45)",
+          "legendFormat": "Inventory",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Unavailable",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Available",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "horizontal"
+      }
+    },
+    {
       "id": 14,
       "title": "Receipts / minute \u2014 per node",
       "type": "timeseries",
@@ -27,7 +132,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 24,
         "h": 8
       },
@@ -85,7 +190,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -143,7 +248,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -201,7 +306,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -259,7 +364,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -317,7 +422,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -375,7 +480,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -429,7 +534,7 @@
       "title": "How to judge room for more workers",
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 52,
         "w": 24,
         "h": 8
       },
@@ -448,7 +553,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -506,7 +611,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -564,7 +669,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 44,
         "w": 12,
         "h": 8
       },
@@ -635,7 +740,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 44,
         "w": 6,
         "h": 8
       },
@@ -682,7 +787,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 40,
+        "y": 44,
         "w": 6,
         "h": 8
       },
@@ -737,7 +842,7 @@
       "type": "text",
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 60,
         "w": 24,
         "h": 7
       },

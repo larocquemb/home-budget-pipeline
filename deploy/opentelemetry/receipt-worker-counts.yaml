@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: receipt-worker-counts
+  namespace: home-budget
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: receipt-worker-counts
+  namespace: home-budget
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: receipt-worker-counts
+  namespace: home-budget
+subjects:
+- kind: ServiceAccount
+  name: receipt-worker-counts
+  namespace: home-budget
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: receipt-worker-counts
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt-worker-counts
+  namespace: home-budget
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: receipt-worker-counts
+  template:
+    metadata:
+      labels:
+        app: receipt-worker-counts
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      imagePullSecrets:
+      - name: ghcr-secret
+      containers:
+      - name: metrics
+        image: ghcr.io/larocquemb/home-budget-pipeline
+        command:
+        - python
+        - /observer/receipt-worker-counts.py
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        env:
+        - name: PYTHONDONTWRITEBYTECODE
+          value: '1'
+        - name: HOME_BUDGET_TELEMETRY_ENABLED
+          value: 'true'
+        - name: HOME_BUDGET_STRUCTURED_LOGS
+          value: 'true'
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: service.instance.id=home-budget-worker-inventory
+        - name: OTEL_SERVICE_NAME
+          value: home-budget-worker-inventory
+        - name: OTEL_DEPLOYMENT_ENVIRONMENT
+          value: production
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: https://otel-collector.home-budget.svc.cluster.local:4317
+        - name: OTEL_EXPORTER_OTLP_CERTIFICATE
+          value: /var/run/otel/client/ca.crt
+        - name: OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE
+          value: /var/run/otel/client/tls.crt
+        - name: OTEL_EXPORTER_OTLP_CLIENT_KEY
+          value: /var/run/otel/client/tls.key
+        - name: OTEL_METRIC_EXPORT_INTERVAL
+          value: '5000'
+        - name: K8S_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: K8S_POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: K8S_NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: WORKER_NODES
+          value: arsene,longbow,k3s1
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - name: script
+          mountPath: /observer
+          readOnly: true
+        - name: telemetry-client-tls
+          mountPath: /var/run/otel/client
+          readOnly: true
+      volumes:
+      - name: script
+        configMap:
+          name: receipt-worker-counts
+      - name: telemetry-client-tls
+        secret:
+          secretName: receipt-telemetry-client-tls
+          defaultMode: 288
+      serviceAccountName: receipt-worker-counts
