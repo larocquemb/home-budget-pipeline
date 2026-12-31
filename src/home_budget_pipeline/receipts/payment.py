@@ -48,6 +48,7 @@ CARD_METHOD_PATTERNS = (
 )
 
 MASKED_LAST4_PATTERNS = (
+    re.compile(r'\bdirect\s+payment\s*[*xXKk#\s-]{4,}?(\d{4})\b', re.I),
     re.compile(r"\b(?:visa|master\s*card|mastercard|amex)(?:\s+credit(?:\s+card)?)?\s+(?:#|(?:card\s+)?(?:number|no\.?))\s*[:;]?\s*[*xX#-][*xX#\s-]{3,}(\d{4})\b", re.I),
     re.compile(r"\b(?:visa|master\s*card|mastercard|amex)(?:\s+credit(?:\s+card)?)?\s*[*xX#-][*xX#\s-]*(\d{4})\b", re.I),
     re.compile(r"\bcard\s+number\s*[:;]\s*[*xXKk#«»*\s-]+?(\d{4})\b", re.I),
@@ -91,6 +92,13 @@ def card_last4_evidence(text: str) -> list[dict]:
             match = pattern.search(line)
             if match:
                 readings.append({'value': match.group(1), 'line_numbers': [index + 1]})
+        interac_mask=re.fullmatch(r'\s*[*xXKk#-][*xXKk#\s-]{3,}(\d{4})(?:\s+P)?\s*',line,re.I)
+        if interac_mask:
+            prior=index-1
+            if prior>=0 and re.fullmatch(r'\s*from\s+(?:default|chequing|checking|savings|current)\s*',lines[prior],re.I):
+                prior-=1
+            if prior>=0 and re.fullmatch(r'\s*(?:interac|debit)\s+purchase\s*',lines[prior],re.I):
+                readings.append({'value':interac_mask[1],'line_numbers':list(range(prior+1,index+2))})
         # OCR may split a terminal block into brand, entry mode, amount and
         # number rows. Cross only recognized terminal rows, never arbitrary
         # product, loyalty or address text, and cap the search at six rows.

@@ -208,6 +208,33 @@ To re-extract all existing caches in one command:
 ledger --env-file .env.dev receipts reprocess-cache --apply
 ```
 
+### Review and approval
+
+On the Receipts list, **Actions → Review / approve** opens the receipt's Actions
+section. Check **Reviewed and approved**, then **Save review status**. The native
+audit history records the authenticated reviewer, time and receipt version.
+Save pending merchant, allocation and category edits first. Changing receipt
+details, quantities, categories, product information or contacts makes an earlier
+approval stale and requires another review. Unchecking and saving revokes approval
+without deleting its history. Extraction and reconciliation warnings remain
+visible independently; approval does not overwrite source fields or clear them.
+
+Above the item table, **Receipt category → Apply to all items** assigns one
+category to every item on that receipt, including already categorized items.
+Selecting a category alone does not save it. The explicit button uses the same
+atomic, audited item-assignment workflow as individual category edits; it does
+not create a reusable rule. A stale row rejects the whole batch.
+
+### Straightened previews
+
+PDF and common raster-image previews use the same conservative small-angle
+deskew routine as OCR. Agreement across printed regions is required; blank,
+already level or ambiguous pages retain their orientation. The canvas expands
+before cropping to keep printed content. **Open original receipt** continues to
+serve the original verified file. Preview correction does not change source/cache
+bytes, recorded amounts or extraction history. Quarter-turn or upside-down scans
+are outside this small-angle correction.
+
 ### Merchant layout profiles
 
 The extractor uses versioned retail layout profiles alongside the general

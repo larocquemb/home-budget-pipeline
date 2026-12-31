@@ -33,8 +33,24 @@ if(receiptReviewForm){
       data.status==='stale'?'Changed since approval by '+data.reviewed_by+' on '+when+'. Review the current details again.':'Not reviewed and approved.';
   }
   function reviewError(error){status.textContent=error.message;button.disabled=false;}
+  function unsavedReceiptEdits(){
+    for(const form of document.querySelectorAll('.receipt-category-form,.category-override-form')){
+      if(form.category.value && form.category.value!==form.dataset.initialCategory)return true;
+    }
+    const merchant=document.getElementById('edit-merchant');
+    if(merchant && merchant.merchant.value!==JSON.parse(merchant.dataset.previousMerchant))return true;
+    const allocation=document.getElementById('allocation-correction');
+    if(allocation){
+      if([...allocation.querySelectorAll('#allocation-rows tr')].some(row=>!row.dataset.item))return true;
+      if([...allocation.querySelectorAll('input,textarea')].some(input=>
+        input.type==='checkbox'?input.checked!==input.defaultChecked:input.value!==input.defaultValue))return true;
+    }
+    return false;
+  }
   receiptReviewForm.addEventListener('submit',async event=>{
-    event.preventDefault();if(!expectedVersion)return;button.disabled=true;status.textContent='Saving review status…';
+    event.preventDefault();if(!expectedVersion)return;
+    if(unsavedReceiptEdits()){status.textContent='Save your receipt edits before saving review status.';return;}
+    button.disabled=true;status.textContent='Saving review status…';
     try{
       const response=await fetch(url,{method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','X-Ledger-Action':'receipt-review'},

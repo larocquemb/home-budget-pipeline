@@ -41,9 +41,12 @@ def _snapshot(cur,sha,lock=False):
         raise LookupError('Only active receipts can be approved')
     if evidence['expense_pk']!=expense['id']:
         raise ReviewConflict('Receipt linkage changed; reload before reviewing')
-    cur.execute('''SELECT expense_item_id,allocated_tax,allocated_adjustment,budget_total,
-        budget_allocation_basis,budget_allocation_requires_review,budget_allocation_policy
-        FROM budget.analytics_budget_items WHERE expense_pk=%s ORDER BY expense_item_id''',(expense['id'],))
+    cur.execute('''SELECT b.expense_item_id,b.allocated_tax,b.allocated_adjustment,b.budget_total,
+        b.budget_allocation_basis,b.budget_allocation_requires_review,b.budget_allocation_policy,
+        a.budget_category AS displayed_category,a.category_group_name
+        FROM budget.analytics_budget_items b JOIN budget.analytics_expense_items a
+          ON a.expense_item_id=b.expense_item_id
+        WHERE b.expense_pk=%s ORDER BY b.expense_item_id''',(expense['id'],))
     budget=cur.fetchall()
     payload=expense.get('raw_payload') or {};ep=evidence.get('raw_payload') or {}
     snapshot={'source_sha256':sha,

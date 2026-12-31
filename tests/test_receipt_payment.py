@@ -4,6 +4,25 @@ from home_budget_pipeline.receipts.payment import extract_payment_provenance
 
 
 class ReceiptPaymentTests(unittest.TestCase):
+    def test_direct_payment_and_interac_terminal_masks_preserve_leading_zero(self):
+        for text in ('DIRECT PAYMENT************0123 CAD$25.00',
+                     'Interac Purchase\nFrom Default\nXXXXXXXXXXXX0123 P',
+                     'Debit Purchase\nFrom Chequing\n************0123',
+                     'Interac Purchase\nxxxxxxxxxxxx0123 P'):
+            with self.subTest(text=text):
+                self.assertEqual(extract_payment_provenance(text).card_last4,'0123')
+
+    def test_interac_tail_requires_bounded_context_and_literal_four_digits(self):
+        for text in ('Member number\nXXXXXXXXXXXX0123 P',
+                     'Interac Purchase\nExample Product\nXXXXXXXXXXXX0123 P',
+                     'Interac Purchase\nFrom Default\nXXXXXXXXXXXXO123 P',
+                     'Interac Purchase\nFrom Default\n1234567890120123 P',
+                     'DIRECT PAYMENT****01234 CAD$25.00'):
+            with self.subTest(text=text):
+                self.assertIsNone(extract_payment_provenance(text).card_last4)
+        self.assertIsNone(extract_payment_provenance(
+            'DIRECT PAYMENT********0123\nInterac Purchase\nFrom Default\nXXXXXXXX0456 P').card_last4)
+
     def test_bracketed_electronic_payment_card_tail(self):
         for brand in ('Visa', 'Mastercard', 'Master Card', 'Amex', 'American Express'):
             with self.subTest(brand=brand):

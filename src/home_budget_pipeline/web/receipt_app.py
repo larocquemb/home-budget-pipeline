@@ -917,7 +917,7 @@ def receipt_page(
         allocation_review
         +
         '<h2>Line items</h2>'
-        + (category_toolbar() if categories else '')
+        + (category_toolbar(categories) if categories else '')
         + (f'<form id="refresh-items" data-receipt="{esc(source_sha256)}"><button type="submit">Apply accepted matches and category rules</button>'
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
