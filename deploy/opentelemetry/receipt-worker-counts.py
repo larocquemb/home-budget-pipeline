@@ -63,7 +63,7 @@ def main():
     def ready(options):
         with lock:
             counts = state['counts']
-        return [] if counts is None else [Observation(n, dict(attrs, worker_host=node)) for node, n in counts.items()]
+        return [] if counts is None else [Observation(n, dict(attrs, worker_node=node)) for node, n in counts.items()]
     def available(options):
         with lock:
             valid = state['counts'] is not None

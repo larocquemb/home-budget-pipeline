@@ -35,8 +35,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (worker_host) (brownrook_receipt_workers_ready{environment=\"production\"}) and on () (max(brownrook_receipt_worker_inventory_available_ratio{environment=\"production\"}) == 1) and on () (max(brownrook_receipt_worker_inventory_checked_seconds{environment=\"production\"}) > time() - 45)",
-          "legendFormat": "{{worker_host}}",
+          "expr": "max by (worker_node) (brownrook_receipt_workers_ready{environment=\"production\",worker_node=~\".+\"}) and on () (max(brownrook_receipt_worker_inventory_available_ratio{environment=\"production\"}) == 1) and on () (max(brownrook_receipt_worker_inventory_checked_seconds{environment=\"production\"}) > time() - 45)",
+          "legendFormat": "{{worker_node}}",
           "instant": true
         }
       ],
