@@ -107,6 +107,14 @@ class LedgerQueryService:
         from .allocation_corrections import read
         return read(self._connect, source_sha256)
 
+    def receipt_review(self, source_sha256):
+        from .receipt_review import read
+        return read(self._connect,source_sha256)
+
+    def save_receipt_review(self, source_sha256, expected_version, approved, *, actor_user, actor_email=None):
+        from .receipt_review import save
+        return save(self._connect,source_sha256,expected_version,approved,actor_user=actor_user,actor_email=actor_email)
+
     def correct_receipt_allocation(self, source_sha256, expected_version, plan, *, actor_user, actor_email=None):
         from .allocation_corrections import correct
         return correct(self._connect, source_sha256, expected_version, plan,

@@ -384,6 +384,33 @@ class MerchantEditRequest(BaseModel):
     expected_merchant: str | None = Field(...,max_length=300)
 
 
+class ReceiptReviewRequest(BaseModel):
+    approved: bool
+    expected_version: str = Field(min_length=64,max_length=64)
+
+
+@app.get(f"{BASE_PATH}/api/receipts/{{source_sha256}}/review")
+def receipt_review_state(source_sha256: str,service: LedgerQueryService=Depends(query_service),
+                         _: dict[str,str]=Depends(authenticated_identity)):
+    if not _RECEIPT_KEY_RE.fullmatch(source_sha256):raise HTTPException(422,'Invalid receipt identity')
+    try:return service.receipt_review(source_sha256)
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+
+
+@app.post(f"{BASE_PATH}/api/receipts/{{source_sha256}}/review")
+def save_receipt_review(source_sha256: str,request: ReceiptReviewRequest,
+                        x_ledger_action: str|None=Header(default=None),
+                        service: LedgerQueryService=Depends(query_service),
+                        identity: dict[str,str]=Depends(authenticated_identity)):
+    from .receipt_review import ReviewConflict
+    if not _RECEIPT_KEY_RE.fullmatch(source_sha256):raise HTTPException(422,'Invalid receipt identity')
+    if x_ledger_action!='receipt-review':raise HTTPException(403,'review action header missing')
+    try:return service.save_receipt_review(source_sha256,request.expected_version,request.approved,
+                                          actor_user=identity['user'],actor_email=identity.get('email'))
+    except ReviewConflict as exc:raise HTTPException(409,str(exc)) from exc
+    except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+
+
 class EnrichmentRequest(BaseModel):
     request_id: UUID
     item_ids: list[int] | None = Field(default=None,min_length=1,max_length=500)
@@ -603,7 +630,9 @@ def receipts_page(
             f'<td class="num">{money(receipt.get("total"))}</td>'
             f"<td>{_receipt_status_html(receipt)}</td>"
             f"<td>{esc(receipt.get('extraction_status')) if not (duplicate_expense(receipt) or receipt.get('deleted')) else 'Historical'}</td>"
-            f'<td>{deletion_control(source_sha256, receipt.get("deleted"))}</td>'
+            f'<td>{deletion_control(source_sha256, receipt.get("deleted"))}'
+            + (f'<a href="{receipt_url(source_sha256)}#receipt-actions">Review / approve</a>' if expense_pk and not (duplicate_expense(receipt) or receipt.get('deleted')) else '')
+            + '</td>'
             "</tr>"
         )
     body = (
@@ -839,6 +868,9 @@ def receipt_page(
         from .scan_completeness_html import render as render_scan_completeness
         header += render_scan_completeness(receipt, BASE_PATH)
     header += deletion_control(source_sha256, deleted)
+    if expense_pk and not (deleted or duplicate):
+        from .receipt_review_html import control as review_control
+        header += review_control(source_sha256,BASE_PATH)
     if hasattr(service, 'receipt_bank_links'):
         from .receipt_bank_links import render as render_bank_links
         header += render_bank_links(service, source_sha256)
@@ -874,7 +906,7 @@ def receipt_page(
             f"<td>{esc(item.get('category_group_name'))}</td>"
             f'<td class="num">{money(item.get("line_total"))}</td>'
             f'<td class="num">{budget_amount(item)}</td>'
-            f"<td>{esc(item.get('category_source'))}</td>"
+            f"<td data-category-source>{esc(item.get('category_source'))}</td>"
             "</tr>"
         )
     allocation_review = ''
@@ -885,7 +917,7 @@ def receipt_page(
         allocation_review
         +
         '<h2>Line items</h2>'
-        + (category_toolbar() if categories else '')
+        + (category_toolbar(categories) if categories else '')
         + (f'<form id="refresh-items" data-receipt="{esc(source_sha256)}"><button type="submit">Apply accepted matches and category rules</button>'
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
@@ -973,6 +1005,7 @@ if(merchantForm)merchantForm.addEventListener('submit',async event=>{
     const heading=document.querySelector('h1');if(old&&heading)heading.textContent=heading.textContent.replace(old,result.merchant);
     if(old)document.title=document.title.replace(old,result.merchant);
     status.textContent='Merchant saved.';
+    document.dispatchEvent(new Event('receipt-details-changed'));
   }catch(error){status.textContent=error.message;}
   finally{button.disabled=false;merchantForm.merchant.disabled=false;}
 });

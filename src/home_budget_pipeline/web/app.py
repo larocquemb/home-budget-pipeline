@@ -423,6 +423,16 @@ def _crop_receipt_image(image, *, threshold: int = 245, padding: int = 24):
     ))
 
 
+def _receipt_preview_png(image) -> bytes:
+    from ..receipts.deskew import apply
+
+    straightened, _ = apply(image)
+    cropped = _crop_receipt_image(straightened)
+    output = io.BytesIO()
+    cropped.save(output, format="PNG", optimize=True)
+    return output.getvalue()
+
+
 def _render_pdf_page_png(path: Path, page_index: int) -> bytes:
     import pypdfium2 as pdfium
 
@@ -442,10 +452,7 @@ def _render_pdf_page_png(path: Path, page_index: int) -> bytes:
     finally:
         document.close()
 
-    cropped = _crop_receipt_image(image)
-    output = io.BytesIO()
-    cropped.save(output, format="PNG", optimize=True)
-    return output.getvalue()
+    return _receipt_preview_png(image)
 
 
 def _render_tiff_page_png(path: Path, page_index: int) -> bytes:
@@ -456,9 +463,7 @@ def _render_tiff_page_png(path: Path, page_index: int) -> bytes:
             raise HTTPException(status_code=404, detail="receipt TIFF page not found")
         document.seek(page_index)
         image = ImageOps.exif_transpose(document).convert("RGB")
-        output = io.BytesIO()
-        image.save(output, format="PNG")
-        return output.getvalue()
+        return _receipt_preview_png(image)
 
 
 @app.get(f"{BASE_PATH}/evidence/{{evidence_id}}/preview")
@@ -473,10 +478,10 @@ def receipt_preview_image(evidence_id: int, page_number: int = Query(0, alias="p
     media_type = evidence.get("mime_type") or mimetypes.guess_type(path.name)[0] or ""
     if str(media_type).lower() == "application/pdf":
         content = _render_pdf_page_png(path, page_number)
-    elif str(media_type).lower() in {"image/tiff", "image/x-tiff"} or path.suffix.lower() in {".tif", ".tiff"}:
+    elif str(media_type).lower() in {"image/tiff", "image/x-tiff", "image/jpeg", "image/png", "image/webp", "image/bmp", "image/gif"} or path.suffix.lower() in {".tif", ".tiff"}:
         content = _render_tiff_page_png(path, page_number)
     else:
-        raise HTTPException(status_code=415, detail="receipt preview requires a PDF or TIFF")
+        raise HTTPException(status_code=415, detail="receipt preview requires a PDF or supported raster image")
     return Response(
         content=content,
         media_type="image/png",
@@ -490,8 +495,8 @@ def _receipt_preview_html(evidence_id: int, evidence: dict[str, object]) -> str:
         return '<p class="muted">Receipt document not available.</p>'
     document_url = f"{BASE_PATH}/evidence/{evidence_id}/document"
     media_type = evidence.get("mime_type") or mimetypes.guess_type(str(source_reference))[0] or ""
-    if str(media_type).lower() in {"application/pdf", "image/tiff", "image/x-tiff"} or Path(str(source_reference)).suffix.lower() in {".tif", ".tiff"}:
-        preview_url = f"{BASE_PATH}/evidence/{evidence_id}/preview"
+    if str(media_type).lower() in {"application/pdf", "image/tiff", "image/x-tiff", "image/jpeg", "image/png", "image/webp", "image/bmp", "image/gif"} or Path(str(source_reference)).suffix.lower() in {".tif", ".tiff"}:
+        preview_url = f"{BASE_PATH}/evidence/{evidence_id}/preview?v=deskew-v1"
         image = f'<img class="receipt-preview receipt-preview-image" src="{preview_url}" alt="Receipt preview" loading="lazy" data-hover-zoom>'
         preview = f'<div class="receipt-preview-viewport">{image}</div>'
     elif str(media_type).lower().startswith("image/"):
@@ -732,10 +737,10 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{esc(item.get('category_group_name'))}</td>
 <td class="num">{money(item.get('line_total'))}</td>
 <td class="num">{budget_amount(item)}</td>
-<td>{esc(item.get('category_source'))}</td>
+<td data-category-source>{esc(item.get('category_source'))}</td>
 <td>{esc(item.get('category_confidence'))}</td>
 </tr>""")
-    detail += "<h2>Line items</h2>" + budget_explanation() + category_toolbar() + """<table><thead><tr>
+    detail += "<h2>Line items</h2>" + budget_explanation() + category_toolbar(categories) + """<table><thead><tr>
 <th>Product code</th><th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Receipt amount</th><th>Budget amount</th><th>Category source</th><th>Confidence</th>
 </tr></thead><tbody>""" + "".join(item_rows) + """</tbody></table>
 <script>

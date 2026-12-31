@@ -116,7 +116,7 @@ def test_receipt_preview_embeds_image():
     )
 
     assert '<img class="receipt-preview receipt-preview-image"' in preview
-    assert f'src="{web_app.BASE_PATH}/evidence/9/document"' in preview
+    assert f'src="{web_app.BASE_PATH}/evidence/9/preview?v=deskew-v1"' in preview
     assert "receipt-preview-viewport" in preview
     assert "data-hover-zoom" in preview
     assert "Open original receipt" in preview
@@ -168,7 +168,7 @@ def test_tiff_preview_displays_png_and_preserves_original(tmp_path, monkeypatch,
     monkeypatch.setattr(web_app, "RECEIPT_SOURCE_ROOT", tmp_path.resolve())
     evidence = {"id": 7, "source_reference": source.name, "mime_type": mime}
     preview = web_app._receipt_preview_html(7, evidence)
-    assert f'src="{web_app.BASE_PATH}/evidence/7/preview"' in preview
+    assert f'src="{web_app.BASE_PATH}/evidence/7/preview?v=deskew-v1"' in preview
     assert f'href="{web_app.BASE_PATH}/evidence/7/document"' in preview
     for page, size, color in [(0, (30, 40), (255, 0, 0)), (1, (20, 50), (0, 0, 255))]:
         response = web_app.receipt_preview_image(7, page, FakeService(evidence), {})
