@@ -850,6 +850,7 @@ def receipt_page(
         header += f'<p class="card">Duplicate source retained for history. Review the active purchase <a href="{BASE_PATH}/expenses/{duplicate}">{duplicate}</a> if needed.</p>'
         header += f'<details><summary>Historical extraction</summary><p>Recorded extraction: {esc(receipt.get("extraction_status"))}. This duplicate copy requires no review.</p></details>'
 
+    from .budget_html import budget_amount, explanation as budget_explanation
     item_rows = []
     displayed_items = expense.get("items") or (evidence.get("raw_payload") or {}).get("items") or ()
     categories = service.active_categories() if not (duplicate or deleted) and expense.get('items') and hasattr(service,'active_categories') else ()
@@ -872,6 +873,7 @@ def receipt_page(
             f"<td>{_category_control(item, categories)}</td>"
             f"<td>{esc(item.get('category_group_name'))}</td>"
             f'<td class="num">{money(item.get("line_total"))}</td>'
+            f'<td class="num">{budget_amount(item)}</td>'
             f"<td>{esc(item.get('category_source'))}</td>"
             "</tr>"
         )
@@ -888,7 +890,7 @@ def receipt_page(
            '<p>Fills empty product fields from previously accepted matches and categorizes unresolved items. Existing descriptions and categories are preserved. No model or search calls.</p>'
            '<p id="refresh-status" role="status"></p></form>' if expense.get('items') else '')
         + '<table><thead><tr><th>Product code</th><th>Section</th><th>Receipt item</th><th>Description</th>'
-        "<th>Enrichment</th><th>Category</th><th>Group</th><th>Amount</th><th>Category source</th>"
+        "<th>Enrichment</th><th>Category</th><th>Group</th><th>Receipt amount</th><th>Budget amount</th><th>Category source</th>"
         "</tr></thead><tbody>"
         + "".join(item_rows)
         + "</tbody></table>"
