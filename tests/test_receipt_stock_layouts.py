@@ -111,3 +111,10 @@ def test_complete_independent_originals_remove_a_spliced_unit_price_despite_smal
     result,_=item_evidence.resolve([selected],[observation(first,'paddle'),observation(second,'tesseract',2)])
     assert len(result)==2 and sum(i.line_total for i in result)==10
     assert all(i.item_name!='Blue' for i in result)
+
+
+def test_department_name_stock_price_columns_can_establish_a_short_retailer_sku():
+    item={'item_name':'42 - GIFT ITEM 123456','line_total':'9.99'}
+    identity=item_identity(item,'Example',receipt_text='42 - GIFT ITEM 123456 $9.99 GP')
+    assert identity['product_code']=='123456' and identity['receipt_item_name']=='42 - GIFT ITEM'
+    assert item_identity({'item_name':'GIFT ITEM 123456','line_total':'9.99'},'Example',receipt_text='GIFT ITEM 123456 $9.99 GP')['product_code'] is None

@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 PRICE = re.compile(r'\s*\$?(-?\d[\d,]*\.\d{2})\s*[/ ]*([A-Z]{0,3})\s*',re.I)
 WEIGHT = re.compile(r'(\d+(?:\.\d+)?)\s*(kg|lb)\s*@\s*\$?(\d+\.\d{2})\s*/\s*\2\s*(.*)',re.I)
-META = re.compile(r'^(?:sub\s*total|total|tax|gst|pst|rst|hst|qst|payment|visa|mastercard|debit|credit|acct|card|auth|reference|transaction|receipt|member|loyalty|tc\s*#|st\s*#)\b',re.I)
+META = re.compile(r'^(?:sub\s*total|total|tax|gst|pst|rst|hst|qst|payment|visa|mastercard|debit|credit|acct|card|auth|reference|transaction|receipt|invoice|order|ticket|terminal|operator|register|change|balance|amount|tender|member|loyalty|tc\s*#|st\s*#)\b',re.I)
 
 
 def split_reading(text):
@@ -50,7 +50,8 @@ def rows(text):
                 price,end=priced
                 found.append(dict(code=candidate[0],name=candidate[1],reading=reading,amount=Decimal(price[1].replace(',','')),tax=price[2],currency='$' in price[0],start=start,end=end,money_line=end+1))
     long_codes={r['code'] for r in found if len(r['code'])>=8}
-    return [r for r in found if len(r['code'])>=8 or (len(long_codes)>=2 and r['tax'])]
+    return [r for r in found if len(r['code'])>=8 or (r['tax'] and
+        (len(long_codes)>=2 or re.match(r'^\d{1,3}\s*-\s*[A-Za-z]',r['name'])))]
 
 
 def normalize(lines):
