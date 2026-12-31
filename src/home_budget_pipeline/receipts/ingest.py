@@ -245,8 +245,12 @@ def _paddle_ocr_enabled() -> bool:
 
 
 def paddle_mkldnn_enabled() -> bool:
-    """Enable oneDNN on the Linux/x86 runtime pinned for production CPU OCR."""
-    return platform.system() == "Linux" and platform.machine().lower() == "x86_64"
+    """Use the portable CPU path on both Mac and Linux with Paddle 3.4.0.
+
+    The PP-OCRv6 detector hits an unsupported PIR attribute in oneDNN on
+    this runtime. Keep detection and recognition on the same supported path.
+    """
+    return False
 
 
 def _run_paddle_candidate(image, *, dpi: int) -> OCRCandidate:

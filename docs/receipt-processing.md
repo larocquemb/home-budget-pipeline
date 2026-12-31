@@ -635,11 +635,18 @@ Receipt processing status is operational metadata only. Canonical expenses, evid
 
 ## Paddle CPU runtime and acceleration
 
-Linux/x86 production uses PaddlePaddle 3.2.2 with MKL-DNN/oneDNN enabled.
-PaddlePaddle 3.3.1 regresses the PIR oneDNN attribute converter used by the
-PP-OCRv6 models; the application pins the compatible CPU wheel instead of
-turning acceleration off. Other platforms retain their existing runtime pin.
-See the [upstream regression](https://github.com/PaddlePaddle/Paddle/issues/77340).
+The target runtime is PaddlePaddle 3.4.0 and PaddleOCR/PaddleX 3.8.0 on both
+development and production, with Tesseract 5.5.6. Linux uses Paddle's official
+Python 3.12 CPU wheel; Apple Silicon needs a native source-built wheel because
+the official 3.4.0 CPU index does not provide a macOS build.
+See the [source-build and upgrade procedure](ocr-runtime-upgrade.md).
+
+MKL-DNN/oneDNN is disabled in the shared inference policy. The 3.4.0 release's
+PIR converter still lacks the double-array attribute handler used by the
+PP-OCRv6 detector; upgrading alone does not resolve that regression.
+See the [upstream issue](https://github.com/PaddlePaddle/Paddle/issues/77340) and
+[3.4.0 converter source](https://github.com/PaddlePaddle/Paddle/blob/v3.4.0/paddle/fluid/framework/new_executor/instruction/onednn/onednn_instruction.cc).
+This portable CPU path can be slower; measure throughput on the target host.
 
 The application image runs actual detection and recognition on synthetic text
 as part of its build. Loading the model alone did not expose this failure.
