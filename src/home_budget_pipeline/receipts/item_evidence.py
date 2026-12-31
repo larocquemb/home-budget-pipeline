@@ -8,7 +8,7 @@ from ..receipt_ocr_alternatives import align, unique_ordered_matches
 from . import ingest as scan
 from .departments import HEADING
 
-POLICY = 'ordered-item-price-evidence-v3'
+POLICY = 'ordered-item-price-evidence-v4'
 MIN_PRICE_CONFIDENCE = 90
 PRICE_CONFIDENCE_MARGIN = 15
 PRICE_ONLY = re.compile(r'-?\$?\s*\d[\d ,.]*-?\s*[A-Z]{0,2}', re.I)
@@ -36,6 +36,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
     Original line numbers are retained even when the derived reading is joined.
     """
     from .column_geometry import align_columns
+    from .quantity_blocks import normalize as normalize_quantities
+    text,quantity_details=normalize_quantities(text)
     text,spatial_money_lines=align_columns(text,provenance)
     lines = [scan.normalize_line(l) for l in text.splitlines()]
     names = [i for i,l in enumerate(lines) if (product_name(l) or ADJUSTMENT.match(l)) and scan.parse_money(l) is None]
@@ -120,6 +122,8 @@ def rows(text, *, placeholders=False, provenance=None, include_quantity=False):
                            line_number=found+1,money_line_number=spatial_money_lines.get(found+1,money_lines.get(found,found)+1),
                            spatial_price=found+1 in spatial_money_lines,
                            currency='$' in lines[found],text=lines[found],gross=scan.parse_money(lines[found])))
+        if found+1 in quantity_details:
+            result[-1].update(quantity_details[found+1])
         start=found+1
     weight_detail=re.compile(r'^(\d+(?:\.\d+)?)\s*(kg|lb)\s*@\s*\$?\s*(\d+\.\d{2})\s*/\s*\2\b',re.I)
     for row in result:
@@ -253,7 +257,8 @@ def resolve(pages, observations, *, layout_pages=()):
         alternatives=[]
         for p, reading in sources[page_number]:
             if (not p.get('engine') or not p.get('run_uuid') or len(reading)<2
-                    or len(reading)==len(base)):
+                    or (len(reading)==len(base) and (all(r['amount'] is not None for r in base)
+                        or not any(r.get('kind') in {'printed_quantity_extension','printed_group_quantity_allocation'} for r in reading)))):
                 continue
             corroborated=supported_rows(reading,p['engine'],p['run_uuid'])
             if len(corroborated)!=len(reading):

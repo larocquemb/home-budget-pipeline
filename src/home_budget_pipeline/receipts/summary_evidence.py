@@ -7,7 +7,7 @@ from .. import telemetry
 from .datetime import transaction_datetime_evidence
 from .payment import card_last4_evidence
 
-POLICY = 'cross-pass-summary-evidence-v11'
+POLICY = 'cross-pass-summary-evidence-v12'
 
 
 def _line_confidence(reading, candidate, provenance):

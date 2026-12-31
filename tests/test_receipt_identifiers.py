@@ -18,6 +18,7 @@ def test_explicit_and_numeric_identifier_labels(text,expected):
 def test_labeled_pos_fields_require_matching_printed_barcode():
     footer='whse: 321 Trm: 456 Trn: 78 OPT: 901'
     assert extract_receipt_id(footer+'\n22032145600783008141320')=='321-456-78'
+    assert extract_receipt_id(footer.replace('Trn','Trr')+'\n22032145600783008141320')=='321-456-78'
     assert extract_receipt_id(footer) is None
     assert extract_receipt_id(footer+'\n22032145600793008141320') is None
 
