@@ -60,6 +60,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     assert publisher_env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "postgres-secret"
     assert "DATABASE_URL" not in worker_env
     assert worker["envFrom"] == [
+        {"secretRef": {"name": "paddle-remote", "optional": True}},
         {"configMapRef": {"name": "ocr-artifact-storage", "optional": True}},
         {"secretRef": {"name": "ocr-artifact-storage", "optional": True}},
     ]

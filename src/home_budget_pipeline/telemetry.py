@@ -563,6 +563,7 @@ def _ocr_metric_attributes(metric: Mapping[str, Any]) -> dict[str, Any]:
         "psm": metric.get("psm"),
         "variant": metric.get("variant"),
         "status": metric.get("status"),
+        "search_policy": (metric.get('quality') or {}).get('search_policy'),
     })
 
 
@@ -595,6 +596,10 @@ def record_ocr_pass_completion(pass_span: Any, metric: Mapping[str, Any]) -> Non
                             "psm": metric.get("psm"),
                             "variant": metric.get("variant"),
                             "status": metric.get("status"),
+                            "seconds": metric.get("seconds"),
+                            "search_policy": (metric.get('quality') or {}).get('search_policy'),
+                            "device": (metric.get('engine_options') or {}).get('device'),
+                            "shared_cache_hit": (metric.get('engine_options') or {}).get('shared_cache_hit'),
                             **({'deskew_angle_degrees':metric['provenance']['preprocessing']['deskew']['angle_degrees'],
                                 'deskew_status':metric['provenance']['preprocessing']['deskew']['status']}
                                if (metric.get('provenance') or {}).get('preprocessing',{}).get('deskew') else {}),
@@ -624,6 +629,7 @@ def finish_ocr_pass(
         "ocr.variant": metric.get("variant"),
         "ocr.status": metric.get("status"),
         "ocr.duration": metric.get("seconds"),
+        "ocr.search.policy": (metric.get('quality') or {}).get('search_policy'),
         "ocr.selected_base": bool(metric.get("selected_base")),
         "ocr.structural_score": metric.get("structural_score"),
         "ocr.consensus.line_coverage": metric.get("consensus_line_coverage"),
@@ -692,6 +698,8 @@ class JsonLogFormatter(logging.Formatter):
         "batch_id", "batch_total", "queue",
         "source_sha256", "source_reference", "request_id", "processing_phase", "lock_wait_seconds",
         "deskew_angle_degrees", "deskew_status",
+        "seconds", "search_policy", "device", "shared_cache_hit",
+        "page_number", "ocr_passes", "fallback_reasons", "initial_fallback_reasons", "elapsed_seconds",
     )
 
     def format(self, record: logging.LogRecord) -> str:

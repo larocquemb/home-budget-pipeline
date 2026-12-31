@@ -23,6 +23,7 @@ from typing import Callable
 from .. import telemetry
 from . import ingest as scan
 from .sources import reference_for
+from .ocr_policy import search_policy
 from receipt_datetime import date_part, extract_transaction_datetime, allows_filename_date
 from receipt_evidence import attach_evidence, find_match, resolve_merchant_alias, upsert_evidence
 from receipt_payment import extract_payment_provenance
@@ -130,6 +131,7 @@ def _ocr_run_metadata(cache_path: Path) -> dict:
         "cache_version": metadata.get("cache_version"),
         "processed_at": metadata.get("processed_at"),
         "processing_seconds": metadata.get("processing_seconds"),
+        "search_policy": metadata.get("search_policy", "exhaustive"),
         "timings": metadata.get("timings") or {},
         "ocr_passes": metadata["ocr_passes"],
     }
@@ -379,17 +381,24 @@ def _read_or_create_pages(
     pages = scan.extract_page_text(path, ocr_passes, run_uuid=run_uuid)
     _order_ocr_passes(ocr_passes)
     text_extracted = time.perf_counter()
+    reuse_layout = any(p.get('quality', {}).get('search_policy') == 'paddle-first' for p in ocr_passes)
+    reused, layout_sources = scan.observed_paddle_layouts(pages, ocr_passes) if reuse_layout else ({}, {})
+    geometry_engine = ('paddle' if len(reused) == len(pages) and pages else 'mixed') if reused else 'tesseract'
+    observed_dpis = {source['dpi'] for source in layout_sources.values()}
+    geometry_dpi = (next(iter(observed_dpis)) if len(observed_dpis) == 1 else None) if geometry_engine == 'paddle' else (None if reused else 300)
+    geometry_psm = 'paddle' if geometry_engine == 'paddle' else ('mixed' if reused else '6')
     geometry_pass_id = len(ocr_passes) + 1
     geometry_span = telemetry.start_ocr_pass({
         "run_uuid": run_uuid,
         "pass_id": geometry_pass_id,
-        "ocr.engine": "tesseract",
+        "ocr.engine": geometry_engine,
         "ocr.engine.type": "layout_ocr",
-        "ocr.dpi": 300,
-        "ocr.psm": "6",
+        "ocr.dpi": geometry_dpi,
+        "ocr.psm": geometry_psm,
         "ocr.variant": "geometry",
     })
-    layout_pages = scan.extract_page_layout(path, pages)
+    layout_pages = (scan.extract_page_layout(path, pages, observations=ocr_passes)
+                    if reuse_layout else scan.extract_page_layout(path, pages))
     geometry_completed_at = time.time_ns()
     layout_extracted = time.perf_counter()
     geometry_seconds = round(layout_extracted - text_extracted, 3)
@@ -399,10 +408,10 @@ def _read_or_create_pages(
         "run_uuid": run_uuid,
         "pass_id": geometry_pass_id,
         "page_number": None,
-        "engine": "tesseract",
+        "engine": geometry_engine,
         "engine_type": "layout_ocr",
-        "dpi": 300,
-        "psm": "6",
+        "dpi": geometry_dpi,
+        "psm": geometry_psm,
         "variant": "geometry",
         "seconds": geometry_seconds,
         "status": "success" if geometry_line_count else "no_text",
@@ -416,6 +425,7 @@ def _read_or_create_pages(
         "consensus_line_coverage": None,
         "consensus_coverage_ratio": None,
         "quality": {
+            "search_policy": search_policy(),
             "line_count": geometry_line_count,
             "character_count": None,
             "structural_score": None,
@@ -424,7 +434,9 @@ def _read_or_create_pages(
             "consensus_line_coverage": None,
             "consensus_coverage_ratio": None,
         },
-        "engine_options": {"psm": "6"},
+        "engine_options": ({"geometry_reused_pages": [i + 1 for i in reused],
+                            "tesseract_pages": [i + 1 for i in range(len(pages)) if i not in reused]}
+                           if reused else {"psm": "6"}),
         "usage": {},
         "provenance": {"page_preprocessing":getattr(layout_pages,'preprocessing',[])},
     }
@@ -443,6 +455,7 @@ def _read_or_create_pages(
             "schema_version": 1,
             "cache_version": 13,
             "selection_policy": scan.OCR_SELECTION_POLICY,
+            "search_policy": search_policy(),
             "run_uuid": run_uuid,
             "source_reference": source_reference or path.name,
             "source_sha256": source_sha256,

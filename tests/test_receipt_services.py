@@ -66,6 +66,38 @@ def test_bootstrap_surfaces_permanent_failure_without_retry(monkeypatch):
     assert len(calls) == 1
 
 
+def test_stop_waits_until_launchd_removes_retiring_job(monkeypatch):
+    import subprocess
+    spec = importlib.util.spec_from_file_location('receipt_services', 'scripts/receipt_services.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    responses = iter([0, 0, 1])
+    waits = []
+    monkeypatch.setattr(module, 'launchctl', lambda *args, **kwargs:
+                        subprocess.CompletedProcess(args, next(responses)))
+    monkeypatch.setattr(module.time, 'sleep', waits.append)
+    module.wait_for_unload('gui/501/com.example.worker')
+    assert waits == [.25, .25]
+
+
+def test_stop_timeout_does_not_report_success_or_force_kill(monkeypatch):
+    import subprocess
+    import pytest
+    spec = importlib.util.spec_from_file_location('receipt_services', 'scripts/receipt_services.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    times = iter([0, 61])
+    calls = []
+    def launch(*args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(module, 'launchctl', launch)
+    monkeypatch.setattr(module.time, 'monotonic', lambda: next(times))
+    with pytest.raises(RuntimeError, match='still unloading'):
+        module.wait_for_unload('gui/501/com.example.worker')
+    assert calls == [('print', 'gui/501/com.example.worker')]
+
+
 def test_worker_scaling_persists_settings_and_removes_extra_agents(tmp_path, monkeypatch):
     import sys
     import subprocess

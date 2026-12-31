@@ -10,7 +10,7 @@ KAN-76 design goals:
 - assign extraction confidence/status so weak scans can be reviewed
 - retain payment method/card provenance and resolve payer from time-bounded DB data
 
-OCR is deliberately local. Image-based PDFs are re-OCRed after receipt-focused
+OCR runs locally or through the configured private Paddle service. Image-based PDFs are re-OCRed after receipt-focused
 preprocessing instead of blindly trusting a potentially inaccurate embedded text layer.
 The raw OCR text and page text are retained in raw_payload for later reprocessing.
 """
@@ -146,6 +146,7 @@ class OCRCandidate:
     engine: str = "tesseract"
     status: str = "success"
     error_type: Optional[str] = None
+    runtime: dict = field(default_factory=dict)
 
 
 def parse_args() -> argparse.Namespace:
@@ -255,9 +256,23 @@ def paddle_mkldnn_enabled() -> bool:
 
 def _run_paddle_candidate(image, *, dpi: int) -> OCRCandidate:
     """Run the optional Paddle engine and retain its line confidence."""
-    global _PADDLE_OCR
     if not _paddle_ocr_enabled():
         return OCRCandidate("", (), dpi, "paddle", "paddle", "disabled")
+    if os.getenv("HOME_BUDGET_PADDLE_URL", "").strip():
+        from .paddle_remote import recognize
+        try:
+            return recognize(image, dpi=dpi)
+        except Exception as exc:
+            # Retain a failed Paddle pass; the existing Tesseract candidates
+            # still participate in selection. Never disguise an outage as GPU OCR.
+            return OCRCandidate("", (), dpi, "paddle", "paddle", "failed", type(exc).__name__,
+                                {"transport": "http", "device": "unverified"})
+    return _run_local_paddle_candidate(image, dpi=dpi)
+
+
+def _run_local_paddle_candidate(image, *, dpi: int) -> OCRCandidate:
+    """Local CPU by default; GPU service explicitly selects and verifies CUDA."""
+    global _PADDLE_OCR
     try:
         if _PADDLE_OCR is None:
             from paddleocr import PaddleOCR  # type: ignore
@@ -269,13 +284,13 @@ def _run_paddle_candidate(image, *, dpi: int) -> OCRCandidate:
                     raise ValueError("HOME_BUDGET_OCR_THREADS must be positive")
                 thread_options["cpu_threads"] = threads
             _PADDLE_OCR = PaddleOCR(
+                device=os.getenv("HOME_BUDGET_PADDLE_DEVICE", "cpu"),
                 text_detection_model_name=os.getenv("HOME_BUDGET_PADDLE_DET_MODEL", "PP-OCRv6_medium_det"),
                 text_recognition_model_name=os.getenv("HOME_BUDGET_PADDLE_REC_MODEL", "PP-OCRv6_medium_rec"),
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
                 use_textline_orientation=False,
-                # Linux/x86 pins Paddle 3.2.2: 3.3.1 regresses the oneDNN
-                # PIR converter used by PP-OCRv6. Keep acceleration enabled.
+                # CPU oneDNN remains disabled until the separate PIR fix is validated.
                 enable_mkldnn=paddle_mkldnn_enabled(),
                 **thread_options,
             )
@@ -541,6 +556,7 @@ def select_ocr_page(candidates: Sequence[OCRCandidate]) -> str:
 
 
 def _ocr_pass_metric(candidate: OCRCandidate, *, page: int, variant: str, seconds: float) -> dict:
+    from .ocr_policy import search_policy
     structural_score = _ocr_candidate_score(candidate.text)
     summary_score = _ocr_supplement_score(candidate.text)
     valid_timestamp = _has_literal_valid_timestamp(candidate.text)
@@ -551,6 +567,7 @@ def _ocr_pass_metric(candidate: OCRCandidate, *, page: int, variant: str, second
             "detection_model": os.getenv("HOME_BUDGET_PADDLE_DET_MODEL", "PP-OCRv6_medium_det"),
             "recognition_model": os.getenv("HOME_BUDGET_PADDLE_REC_MODEL", "PP-OCRv6_medium_rec"),
             "enable_mkldnn": paddle_mkldnn_enabled(),
+            **candidate.runtime,
         }
         if candidate.engine == "paddle"
         else {"psm": candidate.psm}
@@ -578,6 +595,7 @@ def _ocr_pass_metric(candidate: OCRCandidate, *, page: int, variant: str, second
         "consensus_line_coverage": 0,
         "consensus_coverage_ratio": 0.0,
         "quality": {
+            "search_policy": search_policy(),
             "selection_policy": OCR_SELECTION_POLICY,
             "mean_confidence": (round(sum(line.confidence for line in candidate.lines) / len(candidate.lines), 4)
                                 if candidate.lines else None),
@@ -677,85 +695,95 @@ def _ocr_rendered_pages(
     page_span = None
     try:
         for idx in range(page_count):
+            page_started = time.perf_counter()
             from .deskew import apply as deskew
             deskew_decision = None
             page_span = telemetry.start_operation(
                 "receipt.page.processing", {"receipt.page.number": idx + 1},
             )
             candidates: List[OCRCandidate] = []
-            # Resolution changes the apparent shape of thermal-printer glyphs,
-            # so evaluate every DPI/layout combination instead of assuming the
-            # highest resolution or first valid timestamp is most accurate.
-            for dpi in OCR_RENDER_DPIS:
-                raw_image, rotation = deskew(render_page(idx, dpi), deskew_decision)
-                deskew_decision = rotation
-                enhanced_metadata = {'deskew':rotation}
-                enhanced_image = _prepare_ocr_image(raw_image, preprocessing=enhanced_metadata)
-                # Raw rendering preserves separation in heavy/bold glyphs;
-                # enhancement recovers faint thermal printing.
-                for variant, image in (("raw", raw_image), ("enhanced", enhanced_image)):
-                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            from .ocr_policy import search_policy, fallback_reasons
+            policy = search_policy()
+            rendered = {}
+            enhanced_images = {}
+            encoded_images = {}
+            attempted = set()
+
+            def image_at(dpi):
+                nonlocal deskew_decision
+                if dpi not in rendered:
+                    image, rotation = deskew(render_page(idx, dpi), deskew_decision)
+                    deskew_decision = rotation
+                    rendered[dpi] = image, rotation
+                return rendered[dpi]
+
+            def observe(engine, dpi, psm, variant='raw'):
+                identity = engine, dpi, psm, variant
+                if identity in attempted:
+                    return
+                attempted.add(identity)
+                raw_image, rotation = image_at(dpi)
+                preprocessing = {'deskew': rotation}
+                if variant == 'enhanced':
+                    if dpi not in enhanced_images:
+                        enhanced_images[dpi] = (_prepare_ocr_image(raw_image, preprocessing=preprocessing),
+                                                preprocessing)
+                    image, preprocessing = enhanced_images[dpi]
+                else:
+                    image = raw_image
+                if engine == 'paddle':
+                    operation = lambda: _run_paddle_candidate(image, dpi=dpi)
+                    candidate, tracked = _run_traced_ocr_pass(
+                        operation, pass_metrics, run_uuid=selected_run_uuid,
+                        page=idx + 1, engine=engine, dpi=dpi, psm=psm,
+                        variant=variant, preprocessing=preprocessing)
+                else:
+                    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
                         tmp_path = Path(tmp.name)
                     try:
-                        image.save(tmp_path)
-                        for psm in OCR_PAGE_SEGMENTATION_MODES:
-                            candidate, tracked = _run_traced_ocr_pass(
-                                lambda: _run_tesseract_candidate(tmp_path, dpi=dpi, psm=psm),
-                                pass_metrics,
-                                run_uuid=selected_run_uuid,
-                                page=idx + 1,
-                                engine="tesseract",
-                                dpi=dpi,
-                                psm=psm,
-                                variant=variant,
-                                preprocessing=({'deskew':rotation} if variant=='raw' else enhanced_metadata),
-                            )
-                            candidates.append(candidate)
-                            if tracked is not None:
-                                unfinished_passes.append(tracked)
+                        if (dpi, variant) not in encoded_images:
+                            buffer = io.BytesIO()
+                            image.save(buffer, format='PNG')
+                            encoded_images[dpi, variant] = buffer.getvalue()
+                        tmp_path.write_bytes(encoded_images[dpi, variant])
+                        candidate, tracked = _run_traced_ocr_pass(
+                            lambda: _run_tesseract_candidate(tmp_path, dpi=dpi, psm=psm),
+                            pass_metrics, run_uuid=selected_run_uuid, page=idx + 1,
+                            engine=engine, dpi=dpi, psm=psm, variant=variant,
+                            preprocessing=preprocessing)
                     finally:
                         tmp_path.unlink(missing_ok=True)
-                if dpi == 200 and _paddle_ocr_enabled():
-                    candidate, tracked = _run_traced_ocr_pass(
-                        lambda: _run_paddle_candidate(raw_image, dpi=dpi),
-                        pass_metrics,
-                        run_uuid=selected_run_uuid,
-                        page=idx + 1,
-                        engine="paddle",
-                        dpi=dpi,
-                        psm="paddle",
-                        variant="raw",
-                        preprocessing={'deskew':rotation},
-                    )
-                    candidates.append(candidate)
-                    if tracked is not None:
-                        unfinished_passes.append(tracked)
-            # A single high-resolution structured pass recovers small final
-            # glyphs (for example, a trailing "c") without multiplying every
-            # expensive DPI/layout/preprocessing combination.
-            high_detail_image, rotation = deskew(render_page(idx, OCR_HIGH_DETAIL_DPI), deskew_decision)
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                tmp_path = Path(tmp.name)
-            try:
-                high_detail_image.save(tmp_path)
-                candidate, tracked = _run_traced_ocr_pass(
-                    lambda: _run_tesseract_candidate(
-                        tmp_path, dpi=OCR_HIGH_DETAIL_DPI, psm=OCR_HIGH_DETAIL_PSM,
-                    ),
-                    pass_metrics,
-                    run_uuid=selected_run_uuid,
-                    page=idx + 1,
-                    engine="tesseract",
-                    dpi=OCR_HIGH_DETAIL_DPI,
-                    psm=OCR_HIGH_DETAIL_PSM,
-                    variant="high_detail",
-                    preprocessing={'deskew':rotation},
-                )
                 candidates.append(candidate)
                 if tracked is not None:
                     unfinished_passes.append(tracked)
-            finally:
-                tmp_path.unlink(missing_ok=True)
+
+            reasons = []
+            initial_reasons = []
+            if policy == 'paddle-first' and _paddle_ocr_enabled():
+                observe('paddle', 200, 'paddle')
+                reasons = fallback_reasons(candidates)
+                initial_reasons = list(reasons)
+                if reasons and candidates[0].status == 'success' and candidates[0].text.strip():
+                    observe('paddle', 300, 'paddle')
+                    reasons = fallback_reasons(candidates)
+                # Only expand the search while general receipt checks fail.
+                for dpi, psm, variant in ((200, '6', 'raw'), (300, '6', 'enhanced'),
+                                          (OCR_HIGH_DETAIL_DPI, OCR_HIGH_DETAIL_PSM, 'high_detail')):
+                    if not reasons:
+                        break
+                    observe('tesseract', dpi, psm, variant)
+                    reasons = fallback_reasons(candidates)
+            if policy == 'exhaustive' or not _paddle_ocr_enabled():
+                # The baseline remains explicitly available. Adaptive recovery
+                # is bounded; unresolved uncertainty remains visible for review.
+                for dpi in OCR_RENDER_DPIS:
+                    for variant in ('raw', 'enhanced'):
+                        for psm in OCR_PAGE_SEGMENTATION_MODES:
+                            observe('tesseract', dpi, psm, variant)
+                    if dpi == 200 and _paddle_ocr_enabled():
+                        observe('paddle', dpi, 'paddle')
+                observe('tesseract', OCR_HIGH_DETAIL_DPI, OCR_HIGH_DETAIL_PSM, 'high_detail')
+            reasons = fallback_reasons(candidates) if policy == 'paddle-first' else []
             page_tracked = unfinished_passes[-len(candidates):] if pass_metrics is not None else []
             with telemetry.span("receipt.consensus.selection", {"receipt.page.number": idx + 1}) as consensus_span:
                 best_text = select_ocr_page(candidates)
@@ -770,6 +798,11 @@ def _ocr_rendered_pages(
                 consensus_lines = [line for line in best_text.splitlines() if line]
                 for candidate, metric in zip(candidates, page_metrics):
                     metric["selected_base"] = candidate is base
+                    metric["quality"]["search_policy"] = policy
+                    metric["quality"]["initial_fallback_reasons"] = initial_reasons
+                    metric["quality"]["fallback_reasons"] = list(reasons)
+                    metric["quality"]["search_exhausted"] = policy == 'paddle-first' and bool(reasons)
+                    metric["quality"]["search_passes"] = len(candidates)
                     coverage = sum(
                         any(_ocr_lines_match(line, candidate_line.text) for candidate_line in candidate.lines)
                         for line in consensus_lines
@@ -783,6 +816,13 @@ def _ocr_rendered_pages(
                     telemetry.finish_ocr_pass(*tracked)
                     unfinished_passes.remove(tracked)
             pages.append(best_text)
+            telemetry.LOG.info('OCR search decision', extra={
+                'event': 'ocr_search_decision', 'search_policy': policy,
+                'page_number': idx + 1, 'ocr_passes': len(candidates),
+                'initial_fallback_reasons': initial_reasons,
+                'fallback_reasons': reasons,
+                'elapsed_seconds': round(time.perf_counter() - page_started, 3),
+            })
             telemetry.finish_operation(
                 page_span, {"receipt.page.status": "completed"},
             )
@@ -967,10 +1007,40 @@ class OCRPageLayouts(list):
         self.preprocessing = preprocessing
 
 
-def extract_page_layout(path: Path, pages: Sequence[str]) -> List[List[OCRLine]]:
+def observed_paddle_layouts(pages, observations):
+    """Reuse verified page geometry only when it covers every selected line."""
+    layouts, metadata = {}, {}
+    for index, page in enumerate(pages):
+        for metric in observations:
+            quality = metric.get('quality', {})
+            if (metric.get('page_number') != index + 1 or metric.get('engine') != 'paddle'
+                    or not metric.get('selected_base') or metric.get('status') != 'success'
+                    or quality.get('search_policy') != 'paddle-first'
+                    or quality.get('fallback_reasons') != []):
+                continue
+            detected = [OCRLine(**{k: line.get(k) for k in
+                        ('text', 'confidence', 'x', 'y', 'width', 'height')})
+                        for line in metric.get('provenance', {}).get('lines', [])]
+            aligned = _align_page_layout(page, detected)
+            if aligned and all(line.x is not None and line.y is not None
+                               and line.width is not None and line.height is not None
+                               for line in aligned):
+                layouts[index] = aligned
+                metadata[index] = {'page_number': index + 1, 'geometry_source': 'paddle',
+                                   'source_pass_id': metric.get('pass_id'), 'dpi': metric.get('dpi'),
+                                   **metric.get('provenance', {}).get('preprocessing', {})}
+                break
+    return layouts, metadata
+
+
+def extract_page_layout(path: Path, pages: Sequence[str], *, observations=()) -> List[List[OCRLine]]:
     """Run one geometry pass and align it with already-selected page text."""
     detected_pages: List[Tuple[OCRLine, ...]] = []
     preprocessing = []
+    reused, retained_metadata = observed_paddle_layouts(pages, observations)
+    if len(reused) == len(pages):
+        return OCRPageLayouts([reused[i] for i in range(len(pages))],
+                              [retained_metadata[i] for i in range(len(pages))])
     if path.suffix.lower() == ".pdf":
         try:
             import pypdfium2 as pdfium  # type: ignore
@@ -978,6 +1048,10 @@ def extract_page_layout(path: Path, pages: Sequence[str]) -> List[List[OCRLine]]
             doc = pdfium.PdfDocument(str(path))
             try:
                 for index in range(len(doc)):
+                    if index in reused:
+                        preprocessing.append(retained_metadata[index])
+                        detected_pages.append(tuple(reused[index]))
+                        continue
                     image = doc[index].render(scale=300 / 72).to_pil()
                     from .deskew import apply as deskew
                     image, rotation = deskew(image)
@@ -1000,6 +1074,10 @@ def extract_page_layout(path: Path, pages: Sequence[str]) -> List[List[OCRLine]]
 
             with Image.open(path) as image:
                 for index in range(getattr(image,'n_frames',1)):
+                    if index in reused:
+                        preprocessing.append(retained_metadata[index])
+                        detected_pages.append(tuple(reused[index]))
+                        continue
                     image.seek(index)
                     leveled,rotation = deskew(ImageOps.exif_transpose(image))
                     metadata = {'page_number':index+1,'deskew':rotation}
@@ -1860,6 +1938,16 @@ def review_reasons_for(receipt: ScannedReceipt) -> List[str]:
     if not receipt.text.strip() or (not receipt.items and receipt.total is None and receipt.extraction_confidence <= 0.15):
         return ["unreadable_ocr"]
     reasons: List[str] = []
+    critical_ocr = {'no_readable_ocr', 'missing_confidence', 'low_average_confidence',
+                    'uncorroborated_low_confidence_line', 'conflicting_totals',
+                    'conflicting_numeric_readings', 'inconsistent_financial_header'}
+    unresolved = {
+        reason for observation in (getattr(receipt, 'ocr_run', {}) or {}).get('ocr_passes', [])
+        if observation.get('quality', {}).get('search_policy') == 'paddle-first'
+        for reason in observation.get('quality', {}).get('fallback_reasons', [])
+        if reason in critical_ocr
+    }
+    reasons.extend('ocr_search_' + reason for reason in sorted(unresolved))
     reasons.extend(('possible_missing_page_content' if name=='scan_completeness' else 'conflicting_ocr_' + name) for name, decision in receipt.field_decisions.items()
                    if decision.get('status') == 'conflict' and name not in {'store_phone','tax_registration_number'})
     if not receipt.merchant:

@@ -1,4 +1,11 @@
 PYTHON ?= .venv/bin/python
+.PHONY: ocr-gpu-build ocr-gpu-up ocr-gpu-down ocr-gpu-logs ocr-gpu-status ocr-gpu-prepare ocr-gpu-check ocr-gpu-dev ocr-gpu-prod
+ocr-gpu-build ocr-gpu-up ocr-gpu-down ocr-gpu-logs ocr-gpu-status:
+	@bash scripts/paddle_gpu_service.sh $(patsubst ocr-gpu-%,%,$@)
+
+ocr-gpu-prepare ocr-gpu-check ocr-gpu-dev ocr-gpu-prod:
+	@$(PYTHON) scripts/configure_paddle_remote.py $(patsubst ocr-gpu-%,%,$@)
+
 PADDLE_SOURCE ?= $(HOME)/Developer/Paddle-3.4.0
 PADDLE_BUILD_JOBS ?= 2
 LEDGER ?= .venv/bin/ledger

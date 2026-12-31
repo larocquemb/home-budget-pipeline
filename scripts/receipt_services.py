@@ -138,6 +138,15 @@ def bootstrap_agent(domain: str, path: Path) -> None:
     raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stderr)
 
 
+def wait_for_unload(target: str, timeout: float = 60) -> None:
+    """Do not let the next start mistake a retiring job for a running service."""
+    deadline = time.monotonic() + timeout
+    while launchctl('print', target, check=False).returncode == 0:
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'{target}: still unloading; wait and check services status before starting again')
+        time.sleep(0.25)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('start', 'stop', 'restart', 'reload', 'status', 'logs'))
@@ -176,6 +185,7 @@ def main() -> int:
                 target = f'{domain}/{service_label(stale)}'
                 if launchctl('print', target, check=False).returncode == 0:
                     launchctl('bootout', target)
+                    wait_for_unload(target)
                 launchctl('disable', target)
                 (agents / f'{service_label(stale)}.plist').unlink()
                 print(f'{stale}: removed after reducing worker count')
@@ -190,6 +200,7 @@ def main() -> int:
             if loaded:
                 launchctl('bootout', target)
             launchctl('disable', target)
+            wait_for_unload(target)
             print(f'{name}: stopped; automatic startup disabled')
         elif args.action == 'reload':
             if not loaded:
@@ -208,6 +219,7 @@ def main() -> int:
             changed = not path.exists() or plistlib.loads(path.read_bytes()) != desired
             if loaded and (args.action == 'restart' or changed):
                 launchctl('bootout', target)
+                wait_for_unload(target)
                 loaded = False
             if not loaded:
                 path.write_bytes(plistlib.dumps(desired))
@@ -237,3 +249,6 @@ if __name__ == '__main__':
     except subprocess.CalledProcessError as exc:
         print((exc.stderr or str(exc)).strip())
         raise SystemExit(exc.returncode) from None
+    except RuntimeError as exc:
+        print(str(exc))
+        raise SystemExit(2) from None

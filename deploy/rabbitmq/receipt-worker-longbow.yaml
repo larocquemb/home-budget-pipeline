@@ -70,6 +70,9 @@ spec:
             - name: OCR_ARTIFACT_URI_PREFIX
               value: pvc://home-budget/receipts/derived/ocr-cache
           envFrom:
+            - secretRef:
+                name: paddle-remote
+                optional: true
             - configMapRef:
                 name: ocr-artifact-storage
                 optional: true
