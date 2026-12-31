@@ -6,6 +6,7 @@ PHONE = re.compile(r'(?<!\d)(?:\+?1[ .-]?)?\(?([2-9]\d{2})\)?[ .-]+([2-9]\d{2})[
 LOCAL_PHONE = re.compile(r'(?:\s*(?:phone|telephone|tel)\s*[:#]?\s*)?([2-9]\d{2})-(\d{4})',re.I)
 COMPACT_PHONE = re.compile(r'(?:\s*(?:phone|telephone|tel)\s*[:#]?\s*)?(?:1)?([2-9]\d{2})([2-9]\d{2})(\d{4})',re.I)
 RT = re.compile(r'(?<!\d)(\d{3}[ -]?\d{3}[ -]?\d{3})\s*[- ]?RT\s*(\d{4})(?!\d)', re.I)
+GST_NUMBER = re.compile(r'^\s*(?:GST(?:\s*/\s*HST)?|HST)\s*(?:REG(?:ISTRATION)?\.?\s*)?(?:#|NO\.?|NUMBER|:)\s*:?\s*(\d{3}[ -]?\d{3}[ -]?\d{3})\s*$', re.I)
 
 
 def phone_evidence(text, observations=()):
@@ -57,7 +58,7 @@ def phone_evidence(text, observations=()):
 
 
 def registration_evidence(text, observations=()):
-    """Keep optional RT conflicts unless one value has independent-engine support."""
+    """Keep printed GST/HST numbers, without inventing an unprinted RT suffix."""
     from .ingest import _store_header_readings
     candidates=[]
     support=defaultdict(set)
@@ -70,8 +71,11 @@ def registration_evidence(text, observations=()):
                   _store_header_readings('', (observation,)))
         for reading in readings:
             for number,line in enumerate(reading.splitlines(),1):
-                for match in RT.finditer(line):
-                    value=re.sub(r'\D','',match[1])+'RT'+match[2]
+                values_on_line = [re.sub(r'\D','',match[1])+'RT'+match[2] for match in RT.finditer(line)]
+                labelled = GST_NUMBER.fullmatch(line)
+                if labelled:
+                    values_on_line.append(re.sub(r'\D','',labelled[1]))
+                for value in values_on_line:
                     candidates.append({'value':value,'source':{**source,'line_number':number}})
                     if source.get('run_uuid') and source.get('engine'):
                         support[(source['run_uuid'],value)].add(source['engine'])
@@ -79,9 +83,14 @@ def registration_evidence(text, observations=()):
     corroborated={value for (_,value),engines in support.items() if len(engines)>=2}
     value=(next(iter(values)) if len(values)==1 else
            next(iter(corroborated)) if len(corroborated)==1 else None)
-    return {'policy':'printed-tax-registration-v1','value':value,
+    full={value for value in values if len(value)>9}
+    compatible=len(full)==1 and all(value in {next(iter(full)),next(iter(full))[:9]} for value in values)
+    if compatible:
+        value=next(iter(full))
+    return {'policy':'printed-tax-registration-v2','value':value,
             'status':'selected' if value is not None or not values else 'conflict',
-            'reason':'independent_engines_agree' if value and len(values)>1 else
+            'reason':'compatible_printed_registration' if compatible and len(values)>1 else
+                     'independent_engines_agree' if value and len(values)>1 else
                      'unambiguous_printed_registration' if value else 'missing_or_conflicting_registration',
             'candidates':candidates}
 

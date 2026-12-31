@@ -128,7 +128,7 @@ def test_collector_roundtrip_persistence_and_display(tmp_path, monkeypatch):
     assert payload['field_decisions']['tax_registration_number']['value']=='123456789RT0001'
     summary = _post_ocr_text({'store_phone':restored.store_phone,'tax_registration_number':restored.tax_registration_number,'raw_payload':payload},None)
     assert 'Phone: 204-555-0123' in summary
-    assert 'Tax registration (RT): 123456789RT0001' in summary
+    assert 'GST/HST registration: 123456789RT0001' in summary
     assert '[GROCERY]' in summary
     for key in ('store_phone','tax_registration_number'):
         event.payload['receipt'].pop(key)
@@ -154,3 +154,34 @@ def test_optional_rt_uses_unique_cross_engine_support_and_retains_alternatives()
     observations=[seen('123456789RT0001','paddle','one'),seen('123456789RT0001','tesseract','two'),
                   seen('123456739RT0001','tesseract','one')]
     assert registration_evidence('Example Shop',observations)['value'] is None
+
+
+@pytest.mark.parametrize('line', ['GST#123456789', 'GST # 123 456 789',
+    'GST/HST Reg No.: 123-456-789', 'HST Number: 123456789', 'GST Registration Number: 123456789'])
+def test_labelled_business_number_is_retained_without_inventing_rt_suffix(line):
+    from home_budget_pipeline.receipts.store_contact import registration_evidence
+    evidence=registration_evidence('Example Shop\nTOTAL 5.00\n'+line)
+    assert evidence['value']=='123456789'
+    assert evidence['policy']=='printed-tax-registration-v2'
+    assert evidence['candidates'][0]['source']['line_number']==3
+
+
+@pytest.mark.parametrize('line', ['123456789', 'Member #123456789', 'GST 0.50',
+    'GST#1234567890', 'GST#123456789.00', 'GST#123456789 RT', 'Invoice #123456789'])
+def test_business_number_requires_complete_explicit_gst_or_hst_label(line):
+    from home_budget_pipeline.receipts.store_contact import registration_evidence
+    assert registration_evidence(line)['value'] is None
+
+
+def test_compatible_full_registration_preferred_and_conflicts_remain_unresolved():
+    from home_budget_pipeline.receipts.store_contact import registration_evidence
+    assert registration_evidence('GST#123456789\n123456789RT0002')['value']=='123456789RT0002'
+    assert registration_evidence('GST#123456789\nGST#987654321')['value'] is None
+    assert registration_evidence('GST#123456789\n123456789RT0001\n123456789RT0002')['value'] is None
+
+
+def test_independent_engines_can_corroborate_labelled_business_number():
+    from home_budget_pipeline.receipts.store_contact import registration_evidence
+    observations=[{'page_number':1,'status':'success','run_uuid':'same-run','engine':engine,'text':'GST#123456789'} for engine in ['tesseract','other']]
+    evidence=registration_evidence('GST#987654321',observations)
+    assert evidence['value']=='123456789' and evidence['reason']=='independent_engines_agree'

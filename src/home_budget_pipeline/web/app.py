@@ -88,7 +88,7 @@ def _post_ocr_text(evidence: dict, expense: Optional[dict]) -> str:
         f"Store: {evidence.get('store') or (expense or {}).get('store') or ''}",
         f"Address: {evidence.get('store_address') or (expense or {}).get('store_address') or ''}",
         f"Phone: {evidence.get('store_phone') or (expense or {}).get('store_phone') or ''}",
-        f"Tax registration (RT): {evidence.get('tax_registration_number') or (expense or {}).get('tax_registration_number') or ''}",
+        f"GST/HST registration: {evidence.get('tax_registration_number') or (expense or {}).get('tax_registration_number') or ''}",
         f"Date/time: {receipt_datetime(evidence, expense, filename_date) or ''}",
         f"Receipt ID: {evidence.get('receipt_id') or ''}",
         f"Total: {evidence.get('total') or (expense or {}).get('expense_total') or filename_total or ''}",
