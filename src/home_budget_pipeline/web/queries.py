@@ -181,7 +181,8 @@ class LedgerQueryService:
     def category_spend(self, *, limit: int = 100, offset: int = 0) -> Page:
         sql = """
             SELECT expense_date, budget_category, category_group_name,
-                   category_amount, item_count, expense_count
+                   category_amount, item_count, expense_count,
+                   item_amount, allocated_tax, allocated_adjustment, allocation_review_count
               FROM budget.analytics_category_spend
              ORDER BY expense_date DESC NULLS LAST, category_amount DESC
              LIMIT %s OFFSET %s
@@ -306,6 +307,8 @@ class LedgerQueryService:
             SELECT a.expense_item_id, a.item_name, i.product_description, i.product_url,
                    i.budget_category AS stored_budget_category,
                    a.line_total, a.original_line_total, a.budget_category,
+                   a.allocated_tax, a.allocated_adjustment, a.budget_total,
+                   a.budget_allocation_basis, a.budget_allocation_requires_review, a.budget_allocation_policy,
                    a.category_group_name, a.category_source,
                    a.category_confidence, a.category_requires_review
               FROM budget.analytics_expense_items a
