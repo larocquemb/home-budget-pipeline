@@ -168,10 +168,8 @@ jobs:
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
-          # The existing OCR-base package has independent GHCR permissions.
-          # Reuse the configured publisher credential for that package.
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.CR_PAT || secrets.GITHUB_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Publish the versioned OCR base first. Separate workflow runs can race
       # application builds when a new Tesseract tag does not exist yet.
@@ -182,7 +180,9 @@ jobs:
           file: Dockerfile.ocr-base
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/larocquemb/home-budget-ocr-base:rhel9.6-tesseract5.5.6
+          # A repository-linked package lets GITHUB_TOKEN publish and pull it.
+          # The legacy home-budget-ocr-base package has independent permissions.
+          tags: ghcr.io/larocquemb/home-budget-pipeline-ocr-base:rhel9.6-tesseract5.5.6
           labels: |
             org.opencontainers.image.source=https://github.com/larocquemb/home-budget-pipeline
             org.opencontainers.image.revision=${{ github.sha }}

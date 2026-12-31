@@ -1,4 +1,4 @@
-ARG OCR_BASE_IMAGE=ghcr.io/larocquemb/home-budget-ocr-base:rhel9.6-tesseract5.5.6
+ARG OCR_BASE_IMAGE=ghcr.io/larocquemb/home-budget-pipeline-ocr-base:rhel9.6-tesseract5.5.6
 
 FROM ${OCR_BASE_IMAGE}
 
