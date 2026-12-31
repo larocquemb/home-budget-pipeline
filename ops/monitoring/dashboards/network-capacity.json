@@ -1,0 +1,396 @@
+{
+  "uid": "brownrook-network-capacity",
+  "title": "Network capacity",
+  "schemaVersion": 41,
+  "version": 0,
+  "editable": true,
+  "description": "Infrastructure network throughput and directional link utilization for the storage-path bottleneck investigation. Default host is PVE. Only hosts already exporting node-network metrics appear; Arsene currently needs host-network metric collection before it can be selected. Use PVE utilization during the OCR rebuild to assess whether its 1 Gbps link saturates before purchasing faster networking.",
+  "tags": [
+    "brownrook",
+    "infrastructure",
+    "network",
+    "capacity"
+  ],
+  "timezone": "America/Winnipeg",
+  "refresh": "15s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "label": "Host",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "home-budget-prometheus"
+        },
+        "query": {
+          "query": "label_values(node_network_receive_bytes_total{job=\"brownrook-linux\"}, instance)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "pve.brownrook.net:9100",
+          "value": "pve.brownrook.net:9100"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Link utilization — receive / transmit",
+      "description": "Each direction is divided by the reported link capacity. Full-duplex receive and transmit are separate; adding them can falsely show more than 100%. Rates use the dashboard interval. Missing/unknown link speed stays No data. Select PVE to inspect the physical storage-server link; a VM NIC can report a virtual rate that exceeds its hypervisor uplink.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "100 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "legendFormat": "{{device}} receive",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "100 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "legendFormat": "{{device}} transmit",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Interface throughput",
+      "description": "Receive and transmit in bits/second for primary interface names. Virtual bridges, veth, taps, loopback and overlay devices are excluded to avoid summing the same traffic repeatedly. This is total host-interface traffic, not OCR-only traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "8 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} receive",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "8 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} transmit",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Reported link capacity",
+      "description": "Exporter-reported interface speed, not measured throughput. The PVE enp1s0 exporter currently reports 1 Gbps. Unknown or zero speeds are omitted. Virtual NIC speeds do not establish the speed of the physical switch or hypervisor uplink.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "8 * (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Interface errors and drops",
+      "description": "Errors and dropped packets per second, separate from bandwidth utilization. Zero here means an observed zero counter rate; absent exporters remain No data.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "home-budget-prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 9,
+        "w": 18,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "rate(node_network_receive_errs_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} receive errors",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "rate(node_network_transmit_errs_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} transmit errors",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "rate(node_network_receive_drop_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} receive drops",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "home-budget-prometheus"
+          },
+          "expr": "rate(node_network_transmit_drop_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "legendFormat": "{{device}} transmit drops",
+          "range": true,
+          "instant": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false,
+            "axisPlacement": "auto",
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ],
+  "annotations": {
+    "list": []
+  }
+}

@@ -130,6 +130,18 @@ the existing Tesseract candidates remain available for selection.
 
 ### Production worker capacity and receipt timing
 
+For the storage link investigation, import
+`ops/monitoring/dashboards/network-capacity.json` into Grafana's Infrastructure
+folder. It defaults to PVE and shows interface throughput, receive/transmit
+utilization against exporter-reported link capacity, reported speed, and packet
+errors/drops. Receive and transmit utilization are separate because the link is
+full duplex. It excludes common virtual/overlay interface names and shows only
+hosts with existing node-network metrics; missing Arsene collection is not
+represented as zero. A VM's reported link speed may exceed its hypervisor's
+physical uplink, so use the PVE host when assessing the storage-server bottleneck.
+Compare utilization during the rebuild with cache and OCR stage timings before
+deciding whether a faster network interface would improve receipt throughput.
+
 Arsene was observed with 16 physical CPU cores, 32 hardware threads, 91 GiB of
 RAM and about 74 GiB available during rollout preparation. The production scaler
 allows up to six Arsene workers, each requesting two CPUs and 8 GiB with a
