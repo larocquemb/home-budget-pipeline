@@ -255,3 +255,24 @@ CPU Paddle path. Preserve source/cache evidence before any rebuild or deletion.
 The synthetic benchmark demonstrated identical readings and approximately 87–96x
 GPU speedup over a two-thread, oneDNN-disabled CPU control. It did not establish
 production speedup, real receipt accuracy, or resolution of the separate CPU PIR bug.
+
+## Paddle container CPU and host RAM
+
+The `paddle-gpu-metrics` deployment on Arsene reads the rootless Podman
+container's cgroup CPU time, memory current/working set and process/thread count.
+It uses the existing authenticated OTLP client pipeline, has no Kubernetes API
+token, mounts cgroups read-only, and mounts only a non-secret identity directory
+from the receipt volume. It does not read receipt content or change inference.
+
+`make ocr-gpu-publish-status` on Arsene publishes the running container identity
+without restarting it. `ocr-gpu-up` publishes this metadata automatically for
+new containers. CPU/RAM observations stop being available while the container
+cgroup is absent. Refresh the identity after replacing the GPU container; simple
+stop/start retains the container identity.
+
+Import `ops/monitoring/dashboards/receipt-worker-capacity.json` for Paddle CPU
+(percent of one logical core), host-RAM working set, process/thread count,
+GPU utilization and RTX 3090 VRAM. A CPU reading of 100% means one logical core;
+container host RAM is not CUDA VRAM, and the task count is not OCR parallelism.
+The new CPU/RAM time series begins when the observer is deployed and is not
+backfilled for previous benchmarks.

@@ -12,8 +12,8 @@ spec:
   initialCooldownPeriod: 60
   minReplicaCount: 1
   # Arsene has 16 physical cores/32 threads and 91 GiB RAM.
-  # Ten workers reserve 20 CPUs / 80 GiB; keep other host service reservations.
-  maxReplicaCount: 10
+  # Fixed cold-cache comparison plateaued at 16 workers; reserve 16 CPU / 32 GiB.
+  maxReplicaCount: 16
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:

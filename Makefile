@@ -381,3 +381,7 @@ monitoring-receipt-progress-check:
 
 monitoring-receipt-progress-apply:
 	@$(MONITORING_GITOPS) apply --tags monitoring_receipt_progress_dashboard
+
+.PHONY: ocr-gpu-publish-status
+ocr-gpu-publish-status:
+	@bash scripts/paddle_gpu_service.sh publish-status
