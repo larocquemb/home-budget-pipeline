@@ -545,7 +545,7 @@ def expenses_page(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, g
 @app.get(f"{BASE_PATH}/category-spend", response_class=HTMLResponse)
 def category_spend_page(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), service: LedgerQueryService = Depends(query_service), identity: dict[str, str] = Depends(authenticated_identity)) -> str:
     result = service.category_spend(limit=limit, offset=offset)
-    body = table(result.rows, (("expense_date", "Date"), ("category_group_name", "Group"), ("budget_category", "Category"), ("category_amount", "Amount"), ("item_count", "Items"), ("expense_count", "Expenses")), money_columns={"category_amount"})
+    body = "<p>Spending includes allocated receipt tax and adjustments. Proportional shares are budget allocations; unresolved receipts are flagged.</p>" + table(result.rows, (("expense_date", "Date"), ("category_group_name", "Group"), ("budget_category", "Category"), ("category_amount", "Amount including tax"), ("allocation_review_count", "Allocations needing review"), ("item_count", "Items"), ("expense_count", "Expenses")), money_columns={"category_amount"})
     body += pager(f"{BASE_PATH}/category-spend", limit=limit, offset=offset, row_count=len(result.rows))
     return page("Category spend", body, base_path=BASE_PATH, identity=identity)
 
@@ -704,6 +704,7 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <div><strong>Requires review</strong><br>{esc(expense.get('requires_review'))}</div>
 </div></div>"""
     categories = service.active_categories()
+    from .budget_html import budget_amount, explanation as budget_explanation
     item_rows = []
     for item in expense.get("items", ()):
         selected = item.get("budget_category")
@@ -718,11 +719,12 @@ def expense_page(expense_pk: int, service: LedgerQueryService = Depends(query_se
 <td>{category_control(item,categories,form_class='category-override-form')}</td>
 <td>{esc(item.get('category_group_name'))}</td>
 <td class="num">{money(item.get('line_total'))}</td>
+<td class="num">{budget_amount(item)}</td>
 <td>{esc(item.get('category_source'))}</td>
 <td>{esc(item.get('category_confidence'))}</td>
 </tr>""")
-    detail += "<h2>Line items</h2>" + category_toolbar() + """<table><thead><tr>
-<th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Amount</th><th>Category source</th><th>Confidence</th>
+    detail += "<h2>Line items</h2>" + budget_explanation() + category_toolbar() + """<table><thead><tr>
+<th>Receipt item</th><th>Section</th><th>Additional description</th><th>Category</th><th>Group</th><th>Receipt amount</th><th>Budget amount</th><th>Category source</th><th>Confidence</th>
 </tr></thead><tbody>""" + "".join(item_rows) + """</tbody></table>
 <script>
 for (const form of document.querySelectorAll('.item-description-form')) {
