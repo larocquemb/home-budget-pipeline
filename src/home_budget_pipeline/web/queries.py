@@ -319,6 +319,8 @@ class LedgerQueryService:
         from ..receipts.departments import item_department
         source_items = expense.pop('source_items', None)
         source_text = expense.pop('source_text', None)
+        from ..receipts.item_order import source_order
+        expense['items']=source_order(expense['items'],source_items)
         expense["items"] = tuple(
             {**item, **item_identity(item, expense.get('merchant') or expense.get('store_name'), source_items, source_text),
              'department': item_department(item, source_items)}
