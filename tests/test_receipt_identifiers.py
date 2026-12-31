@@ -3,6 +3,25 @@ import pytest
 from home_budget_pipeline.receipts.ingest import extract_receipt_id
 
 
+@pytest.mark.parametrize('text', ['Transaction Type: Sale', 'Receipt from Example Shop',
+    'Invoice Date: 2030-08-14', 'Receipt notes for customer', 'Order number: TYPE'])
+def test_document_labels_are_not_receipt_identifiers(text):
+    assert extract_receipt_id(text) is None
+
+
+@pytest.mark.parametrize('text,expected', [('Ticket: 8765','8765'),
+    ('Receipt No. AB123','AB123'),('Invoice: XY123','XY123'),('Transaction 123456','123456')])
+def test_explicit_and_numeric_identifier_labels(text,expected):
+    assert extract_receipt_id(text)==expected
+
+
+def test_labeled_pos_fields_require_matching_printed_barcode():
+    footer='whse: 321 Trm: 456 Trn: 78 OPT: 901'
+    assert extract_receipt_id(footer+'\n22032145600783008141320')=='321-456-78'
+    assert extract_receipt_id(footer) is None
+    assert extract_receipt_id(footer+'\n22032145600793008141320') is None
+
+
 @pytest.mark.parametrize('text,expected', [
     ('TC# 1234 5678 9012 3456 7890', '12345678901234567890'),
     ('tc # 1234-5678-9012', '123456789012'),

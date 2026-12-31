@@ -55,8 +55,11 @@ TESSERACT_TSV_ROW_RE = re.compile(
     r"(?:^|\s)[1-5](?:\s+\d+){9}\s+-?\d+(?:\.\d+)?(?:\s|$)"
 )
 ID_PATTERNS = (
-    re.compile(r"\b(?:receipt|transaction|trans|order|invoice)\b\s*(?:#|no\.?|number|id)?\s*[:#-]?\s*([A-Z0-9-]{4,})\b", re.I),
+    re.compile(r"\b(?:receipt|transaction|trans|order|invoice|ticket)\b\s*(?:#|no\b\.?|number\b|id\b)\s*[:#-]?\s*([A-Z0-9-]{3,})\b", re.I),
+    re.compile(r"\b(?:receipt|transaction|trans|order|invoice|ticket)\b\s*:?\s+((?=[A-Z0-9-]*\d)[A-Z0-9-]{4,})\b", re.I),
+    re.compile(r"\b(?:receipt|transaction|trans|order|invoice|ticket)\s*:\s*((?=[A-Z0-9-]*\d)[A-Z0-9-]{3,})\b", re.I),
 )
+RECEIPT_ID_METADATA = {'type','date','time','from','number','receipt'}
 TOTAL_WORDS = re.compile(r"\b(total|subtotal|tax|gst|pst|hst|balance|tender|change|amount\s+due)\b", re.I)
 NON_ITEM_WORDS = re.compile(
     r"\b(thank|visa|mastercard|debit|credit|approved|cashier|store|points?|savings?|saved|discount|coupon|EHC|deposit)\b",
@@ -1100,6 +1103,8 @@ def extract_receipt_id(text: str) -> Optional[str]:
         for pattern in ID_PATTERNS:
             m = pattern.search(line)
             if m:
+                if m.group(1).casefold() in RECEIPT_ID_METADATA:
+                    continue
                 if re.match(r'trans(?:action)?\b', m.group(0), re.I):
                     transaction_id = transaction_id or m.group(1)
                 else:
@@ -1118,6 +1123,18 @@ def extract_receipt_id(text: str) -> Optional[str]:
     # do not substitute a payment authorization/reference number.
     lines = text.splitlines()
     identifiers = set()
+    labeled_pos = re.compile(r'\b(?:whse|warehouse|store)\s*[:#]\s*(\d{1,6})\s+'
+        r'(?:trm|terminal|register|reg)\s*[:#]\s*(\d{1,6})\s+'
+        r'(?:trn|trans|transaction)\s*[:#]\s*(\d{1,10})\b',re.I)
+    for line in lines:
+        labeled = labeled_pos.search(line)
+        if not labeled:
+            continue
+        groups = labeled.groups()
+        if any(re.fullmatch(r'\s*\d{16,32}\s*', other)
+               and any(groups[0]+groups[1]+groups[2].zfill(width) in other.strip()
+                       for width in range(len(groups[2]),11)) for other in lines):
+            identifiers.add('-'.join(groups))
     from .datetime import transaction_datetime_evidence
     for index, line in enumerate(lines):
         match = re.fullmatch(r'\s*(\d{3,6})\s+(\d{2,6})\s+(\d{4,10})(?:\s+\d+){0,3}\s*', line)
