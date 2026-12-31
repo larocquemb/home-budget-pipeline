@@ -20,3 +20,8 @@ replacements:
           name: paddle-gpu-metrics
         fieldPaths:
           - spec.template.spec.containers.[name=metrics].image
+      - select:
+          kind: Deployment
+          name: receipt-worker-counts
+        fieldPaths:
+          - spec.template.spec.containers.[name=metrics].image
