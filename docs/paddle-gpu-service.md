@@ -188,7 +188,7 @@ For a production full-cache run, first retain the existing cache evidence, then
 use the existing cluster context and run the application command inside a worker:
 
 ```bash
-kubectl --context brownrook-k3s1 -n home-budget exec deployment/receipt-worker -- \
+kubectl --context brownrook-k3s1 -n home-budget exec deployment/receipt-worker-arsene -- \
   ledger ocr-cache rebuild --verbose
 ```
 

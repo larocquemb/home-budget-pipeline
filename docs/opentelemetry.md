@@ -390,7 +390,7 @@ Verify rollout and mTLS readiness:
 
 ```bash
 kubectl --context brownrook-k3s1 -n home-budget rollout status deploy/otel-collector
-kubectl --context brownrook-k3s1 -n home-budget rollout status deploy/receipt-worker
+kubectl --context brownrook-k3s1 -n home-budget rollout status deploy/receipt-worker-arsene
 kubectl --context brownrook-k3s1 -n home-budget get pod,svc,pvc -l app=otel-collector
 kubectl --context brownrook-k3s1 -n home-budget logs deploy/otel-collector --tail=100
 ```
@@ -449,7 +449,7 @@ Choose one non-sensitive receipt reference and start a reprocess request while
 following worker logs:
 
 ```bash
-kubectl --context brownrook-k3s1 -n home-budget logs deploy/receipt-worker -f | \
+kubectl --context brownrook-k3s1 -n home-budget logs deploy/receipt-worker-arsene -f | \
   jq 'select(.message == "OCR pass completed") | {trace_id,span_id,run_uuid,pass_id,status}'
 
 ledger receipts reprocess YYYY-MM-DD/receipt.pdf
@@ -490,7 +490,7 @@ the request, and confirm the worker continues through OCR and database commit:
 ```bash
 kubectl --context brownrook-k3s1 -n home-budget scale deploy/otel-collector --replicas=0
 ledger receipts reprocess YYYY-MM-DD/receipt.pdf
-kubectl --context brownrook-k3s1 -n home-budget logs deploy/receipt-worker -f
+kubectl --context brownrook-k3s1 -n home-budget logs deploy/receipt-worker-arsene -f
 ```
 
 The worker should report a normal `succeeded` or `review_required` outcome even

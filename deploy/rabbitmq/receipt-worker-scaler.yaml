@@ -1,11 +1,11 @@
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: receipt-worker
+  name: receipt-worker-arsene
   namespace: home-budget
 spec:
   scaleTargetRef:
-    name: receipt-worker
+    name: receipt-worker-arsene
     envSourceContainerName: receipt-worker
   pollingInterval: 15
   cooldownPeriod: 600

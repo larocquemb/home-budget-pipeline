@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt-worker-k3s1
+  namespace: home-budget
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    workload: receipt-worker
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Release the old worker's CPU reservation before scheduling its replacement.
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: receipt-worker-k3s1
+  template:
+    metadata:
+      labels:
+        app: receipt-worker-k3s1
+        workload: receipt-worker
+    spec:
+      terminationGracePeriodSeconds: 900
+      nodeSelector:
+        kubernetes.io/hostname: k3s1
+      # Explicitly bounded control-plane worker; reserve capacity for API/DB/broker.
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      imagePullSecrets:
+        - name: ghcr-secret
+      containers:
+        - name: receipt-worker
+          image: ghcr.io/larocquemb/home-budget-pipeline
+          imagePullPolicy: IfNotPresent
+          command: [ledger]
+          args: [receipts, consume]
+          env:
+            - name: RECEIPT_SOURCE_ROOT
+              value: /data/receipts/raw/scanned
+            - name: ELECTRONIC_RECEIPT_SOURCE_ROOT
+              value: /data/receipts/raw/electronic
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: RABBITMQ_URL
+            - name: HOME_BUDGET_OCR_CACHE
+              valueFrom:
+                configMapKeyRef:
+                  name: receipt-runtime-config
+                  key: HOME_BUDGET_OCR_CACHE
+            - name: HOME_BUDGET_PADDLE_OCR
+              value: "true"
+            - name: HOME_BUDGET_OCR_THREADS
+              value: "2"
+            - name: OMP_NUM_THREADS
+              value: "1"
+            - name: OMP_THREAD_LIMIT
+              value: "2"
+            - name: OPENBLAS_NUM_THREADS
+              value: "1"
+            - name: MKL_NUM_THREADS
+              value: "1"
+            - name: OCR_ARTIFACT_URI_PREFIX
+              value: pvc://home-budget/receipts/derived/ocr-cache
+          envFrom:
+            - secretRef:
+                name: paddle-remote
+                optional: true
+            - configMapRef:
+                name: ocr-artifact-storage
+                optional: true
+            - secretRef:
+                name: ocr-artifact-storage
+                optional: true
+          resources:
+            requests:
+              cpu: "1"
+              # Reserve the full memory limit so two workers cannot fit Longbow.
+              memory: 2Gi
+            limits:
+              cpu: "1"
+              memory: 4Gi
+          volumeMounts:
+            - name: receipt-data
+              mountPath: /data
+      volumes:
+        - name: receipt-data
+          persistentVolumeClaim:
+            claimName: home-budget-data

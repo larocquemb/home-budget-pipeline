@@ -7,4 +7,5 @@ resources:
 patches:
   - path: receipt-worker-telemetry-patch.yaml
   - path: receipt-worker-longbow-telemetry-patch.yaml
+  - path: receipt-worker-k3s1-telemetry-patch.yaml
   - path: ocr-results-collector-telemetry-patch.yaml

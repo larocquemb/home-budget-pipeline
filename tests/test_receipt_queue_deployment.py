@@ -15,16 +15,16 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     rendered = subprocess.check_output(["kubectl", "kustomize", str(ROOT / "deploy/rabbitmq")], text=True)
     resources = {(obj["kind"], obj["metadata"]["name"]): obj for obj in yaml.safe_load_all(rendered)}
     publisher = resources["CronJob", "receipt-processor"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
-    worker_spec = resources["Deployment", "receipt-worker"]["spec"]["template"]["spec"]
+    worker_spec = resources["Deployment", "receipt-worker-arsene"]["spec"]["template"]["spec"]
     worker = worker_spec["containers"][0]
-    worker_deployment = resources["Deployment", "receipt-worker"]["spec"]
+    worker_deployment = resources["Deployment", "receipt-worker-arsene"]["spec"]
     collector_spec = resources["Deployment", "ocr-results-collector"]["spec"]
     collector = collector_spec["template"]["spec"]["containers"][0]
     # Optional result metadata must be understood by every collector before
     # new workers publish it; wave zero still creates their dependencies.
     collector_wave = int(resources["Deployment", "ocr-results-collector"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
     assert collector_wave > 0
-    for name in ('receipt-worker', 'receipt-worker-longbow'):
+    for name in ('receipt-worker-arsene', 'receipt-worker-longbow', 'receipt-worker-k3s1'):
         assert int(resources["Deployment", name]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]) > collector_wave
     assert worker_deployment["strategy"] == {
         "type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
@@ -67,9 +67,9 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     assert collector_env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "postgres-secret"
     assert collector["args"] == ["receipts", "collect"]
     assert collector_spec["replicas"] == 2
-    scaler = resources["ScaledObject", "receipt-worker"]["spec"]
+    scaler = resources["ScaledObject", "receipt-worker-arsene"]["spec"]
     assert scaler["scaleTargetRef"] == {
-        "name": "receipt-worker",
+        "name": "receipt-worker-arsene",
         "envSourceContainerName": "receipt-worker",
     }
     assert (scaler["minReplicaCount"], scaler["maxReplicaCount"]) == (1, 6)
@@ -79,6 +79,17 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     longbow_worker = longbow_spec["containers"][0]
     assert longbow_deployment["replicas"] == 1
     assert longbow_spec["nodeSelector"] == {"kubernetes.io/hostname": "longbow"}
+    control_plane = resources["Deployment", "receipt-worker-k3s1"]["spec"]
+    assert control_plane["replicas"] == 1
+    control_spec = control_plane["template"]["spec"]
+    assert control_spec["nodeSelector"] == {"kubernetes.io/hostname": "k3s1"}
+    assert "affinity" not in control_spec
+    control_worker = control_spec["containers"][0]
+    assert control_worker["image"] == worker["image"]
+    assert control_worker["resources"] == {
+        "requests": {"cpu": "1", "memory": "2Gi"},
+        "limits": {"cpu": "1", "memory": "4Gi"},
+    }
     assert longbow_worker["resources"] == {
         "requests": {"cpu": "1", "memory": "8Gi"},
         "limits": {"cpu": "2", "memory": "8Gi"},
@@ -90,7 +101,7 @@ def test_queue_overlay_renders_publisher_workers_and_persistent_broker():
     for deployment in (worker_deployment, longbow_deployment):
         assert deployment["template"]["metadata"]["labels"]["workload"] == "receipt-worker"
     # Preserve the existing immutable selector, and keep the new pool disjoint.
-    assert worker_deployment["selector"] == {"matchLabels": {"app": "receipt-worker"}}
+    assert worker_deployment["selector"] == {"matchLabels": {"app": "receipt-worker-arsene"}}
     assert longbow_deployment["selector"] == {"matchLabels": {"app": "receipt-worker-longbow"}}
     assert scaler["cooldownPeriod"] == 600
     assert scaler["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]["scaleDown"] == {
@@ -148,7 +159,7 @@ def test_worker_pools_share_configuration_and_immutable_images(overlay):
         pytest.skip("kubectl is not installed")
     rendered = subprocess.check_output(["kubectl", "kustomize", str(ROOT / "deploy" / overlay)], text=True)
     resources = {(obj["kind"], obj["metadata"]["name"]): obj for obj in yaml.safe_load_all(rendered)}
-    arsene = resources["Deployment", "receipt-worker"]["spec"]["template"]["spec"]
+    arsene = resources["Deployment", "receipt-worker-arsene"]["spec"]["template"]["spec"]
     longbow = resources["Deployment", "receipt-worker-longbow"]["spec"]["template"]["spec"]
     publisher = resources["CronJob", "receipt-processor"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
     assert len(arsene["containers"]) == len(longbow["containers"]) == 1

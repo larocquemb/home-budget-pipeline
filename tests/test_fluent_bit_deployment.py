@@ -108,7 +108,7 @@ def test_rabbitmq_overlays_add_fluent_bit_without_removing_private_access():
 
     for resources in (standard, private):
         assert ("StatefulSet", "rabbitmq") in resources
-        assert ("Deployment", "receipt-worker") in resources
+        assert ("Deployment", "receipt-worker-arsene") in resources
         assert ("DaemonSet", "fluent-bit") in resources
     assert ("Ingress", "ledger-private") in private
 

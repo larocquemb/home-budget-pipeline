@@ -433,7 +433,7 @@ def test_telemetry_overlay_has_mtls_resiliency_and_worker_configuration():
     assert "receivers: [otlp, prometheus]" in config
     assert "queue_delivery_metrics" in config
 
-    worker = resources[("Deployment", "receipt-worker")]["spec"]["template"]["spec"]
+    worker = resources[("Deployment", "receipt-worker-arsene")]["spec"]["template"]["spec"]
     container = next(item for item in worker["containers"] if item["name"] == "receipt-worker")
     env = {item["name"]: item for item in container["env"]}
     assert env["HOME_BUDGET_TELEMETRY_ENABLED"]["value"] == "true"
