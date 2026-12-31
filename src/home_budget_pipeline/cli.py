@@ -540,7 +540,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         "publisher" if receipt_command in {"process", "publish", "reprocess", "reprocess-cache"} or args.command == "ocr-cache" else "cli"
     )
     operation = f"{args.command} {receipt_command}".strip()
-    with telemetry.local_command_logging(service):
+    with telemetry.local_command_logging(service), telemetry.command_trace(operation):
         telemetry.LOG.info("command_started operation=%s", operation)
         try:
             result = args.handler(args)

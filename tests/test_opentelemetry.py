@@ -596,3 +596,54 @@ def test_local_web_wrapper_captures_output_and_preserves_failure(tmp_path, arsen
     text = (root / '.local-services/web.log').read_text()
     assert 'test access log' in text and 'test web error' in text
     assert 'test access log' in result.stdout
+
+
+@pytest.mark.parametrize('fails', [False, True])
+def test_publisher_command_logs_share_exported_trace_and_flush_after_completion(
+    tmp_path, monkeypatch, in_memory_telemetry, fails,
+):
+    from home_budget_pipeline import cli, receipt_lineage
+    from opentelemetry import trace
+
+    monkeypatch.setenv('HOME_BUDGET_LOCAL_LOG_DIR', str(tmp_path))
+    monkeypatch.setattr(telemetry, 'configure_telemetry', lambda: True)
+    monkeypatch.setattr(receipt_lineage, 'record', lambda *args, **kwargs: None)
+    flushes = []
+
+    class Provider:
+        def force_flush(self, **kwargs):
+            # Export must happen after the root span ends, including failures.
+            assert not trace.get_current_span().get_span_context().is_valid
+            flushes.append(len(in_memory_telemetry.get_finished_spans()))
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(telemetry, '_tracer_provider', Provider())
+    monkeypatch.setattr(telemetry, '_meter_provider', None)
+
+    def publish(args):
+        receipt_lineage.start_batch(SimpleNamespace(), 'synthetic-batch', 2, 'receipts.v1.work')
+        telemetry.shutdown_telemetry()  # Existing handler cleanup must defer.
+        assert not flushes
+        if fails:
+            raise RuntimeError('synthetic publication failure')
+        return 0
+
+    monkeypatch.setattr(cli, '_process_receipts', publish)
+    if fails:
+        with pytest.raises(RuntimeError, match='synthetic publication failure'):
+            cli.main(['receipts', 'process'])
+    else:
+        assert cli.main(['receipts', 'process']) == 0
+    rows = [json.loads(line) for line in (tmp_path / 'publisher.log').read_text().splitlines()]
+    batch = next(row for row in rows if row.get('event') == 'batch_started')
+    final_event = 'command_failed' if fails else 'command_completed'
+    completed = next(row for row in rows if final_event in row['message'])
+    started = next(row for row in rows if 'command_started' in row['message'])
+    spans = in_memory_telemetry.get_finished_spans()
+    root = next(s for s in spans if s.name == 'ledger.command')
+    assert root.attributes['ledger.operation'] == 'receipts process'
+    assert {row['trace_id'] for row in (started, batch, completed)} == {f'{root.context.trace_id:032x}'}
+    assert {row['span_id'] for row in (started, batch, completed)} == {f'{root.context.span_id:016x}'}
+    assert flushes == [1]
