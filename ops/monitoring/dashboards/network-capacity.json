@@ -12,7 +12,7 @@
     "capacity"
   ],
   "timezone": "America/Winnipeg",
-  "refresh": "15s",
+  "refresh": "30s",
   "time": {
     "from": "now-30m",
     "to": "now"
@@ -66,7 +66,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "100 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "expr": "100 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"} > 0)",
           "legendFormat": "{{device}} receive",
           "range": true,
           "instant": false,
@@ -78,7 +78,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "100 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "expr": "100 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval]) / (node_network_speed_bytes{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"} > 0)",
           "legendFormat": "{{device}} transmit",
           "range": true,
           "instant": false,
@@ -167,7 +167,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "8 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "8 * rate(node_network_receive_bytes_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} receive",
           "range": true,
           "instant": false,
@@ -179,7 +179,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "8 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "8 * rate(node_network_transmit_bytes_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} transmit",
           "range": true,
           "instant": false,
@@ -250,7 +250,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "8 * (node_network_speed_bytes{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"} > 0)",
+          "expr": "8 * (node_network_speed_bytes{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"} > 0)",
           "legendFormat": "{{device}}",
           "range": false,
           "instant": true,
@@ -304,7 +304,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "rate(node_network_receive_errs_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "rate(node_network_receive_errs_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} receive errors",
           "range": true,
           "instant": false,
@@ -316,7 +316,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "rate(node_network_transmit_errs_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "rate(node_network_transmit_errs_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} transmit errors",
           "range": true,
           "instant": false,
@@ -328,7 +328,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "rate(node_network_receive_drop_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "rate(node_network_receive_drop_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} receive drops",
           "range": true,
           "instant": false,
@@ -340,7 +340,7 @@
             "type": "prometheus",
             "uid": "home-budget-prometheus"
           },
-          "expr": "rate(node_network_transmit_drop_total{job=\"brownrook-linux\",instance=~\"${instance:regex}\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
+          "expr": "rate(node_network_transmit_drop_total{job=\"brownrook-linux\",instance=\"$instance\",device=~\"(en|eth|em|bond).*\"}[$__rate_interval])",
           "legendFormat": "{{device}} transmit drops",
           "range": true,
           "instant": false,
