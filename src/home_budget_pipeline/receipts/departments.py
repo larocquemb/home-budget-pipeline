@@ -3,7 +3,7 @@ import copy
 import re
 from decimal import Decimal, InvalidOperation
 
-HEADING = re.compile(r'^(?:BAKERY|DELI|DAIRY|FROZEN(?: FOODS?)?|GROCERY|MEAT|PRODUCE|SEAFOOD|PHARMACY|HOUSEHOLD)$', re.I)
+HEADING = re.compile(r'^(?:\d{1,2}-[A-Z][A-Z -]+|BAKERY|DELI|DAIRY|FROZEN(?: FOODS?)?|GROCERY|MEAT|PRODUCE|SEAFOOD|PHARMACY|HOUSEHOLD)$', re.I)
 SUMMARY = re.compile(r'\b(?:SUB\s*TOTAL|TOTAL|TENDER|PAYMENT)\b', re.I)
 
 

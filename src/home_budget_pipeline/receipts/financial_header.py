@@ -5,12 +5,13 @@ from decimal import Decimal
 
 from . import ingest
 
-POLICY = 'coherent-printed-header-v3'
+POLICY = 'coherent-printed-header-v4'
 
 
 def apply(receipt, observations):
     candidates=[]
     support=defaultdict(set)
+    summary_support=defaultdict(set)
     for p in observations:
         text=p.get('text') or p.get('extracted_text') or ''
         if (p.get('status') not in (None,'success') or ingest._looks_like_tesseract_tsv(text)
@@ -29,6 +30,9 @@ def apply(receipt, observations):
                    'coherent':coherent,'source':{k:p.get(k) for k in
                     ('run_uuid','pass_id','page_number','engine','variant')}}
         candidates.append(candidate)
+        if (subtotal is not None and tax is None and total is not None and p.get('engine')
+                and ingest.receipt_summary_total(text)==total):
+            summary_support[(p['run_uuid'],p['page_number'],values)].add(p['engine'])
         if coherent and p.get('engine'):
             support[(p['run_uuid'],p['page_number'],values)].add(p['engine'])
     supported={values for (_,_,values),engines in support.items() if len(engines)>=2}
@@ -60,6 +64,14 @@ def apply(receipt, observations):
             if sum(values[k]!='None' and values[k]==observed[k]
                    for k in ('subtotal','tax','total'))>=2:
                 supported.add(tuple(Decimal(values[k]) for k in ('subtotal','tax','total')))
+    summaries={values for (_,_,values),engines in summary_support.items() if len(engines)>=2}
+    if not supported and len(summaries)==1:
+        values=next(iter(summaries))
+        receipt.subtotal=float(values[0]);receipt.tax=None;receipt.total=float(values[2])
+        receipt.field_decisions['financial_header']={'policy':POLICY,'status':'selected',
+            'value':json.dumps(dict(zip(('subtotal','tax','total'),map(str,values)))),
+            'reason':'independent_receipt_summary_with_unprinted_tax_breakdown','candidates':candidates}
+        return
     if len(supported)!=1:
         return
     values=next(iter(supported))

@@ -20,7 +20,7 @@ MONTH_NAME_RE = re.compile(
     r"\s+(\d{1,2})(?:,\s*|\s+)(20\d{2})(?:(?:,\s*|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AP]\.?\s*M\.?))?)?\b",
     re.I,
 )
-YMD_RE = re.compile(r"(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?:\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?)?(?!\d)")
+YMD_RE = re.compile(r"(?<!\d)(20\d{2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?:[ T-]+(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?)?(?!\d)")
 MDY_RE = re.compile(
     r"(?<![\d.$])(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*"
     r"(?:[-/.]\s*|[,;]\s*['’]?\s*)['’]?(20\d{2}|\d{2})"
@@ -113,8 +113,11 @@ def _purpose_segments(text):
         r"^\s*\d{1,2}/\d{1,2}/(?:\d{4}|\d{2}),\s*\d{1,2}:\d{2}\s*[AP]M(?:\s+.*)?$", re.I,
     )
     lines = text.splitlines()
+    email_header = all(re.search(r'^'+label+r':',text,re.I|re.M) for label in ('From','Subject','To'))
     consumed_labels = set()
     for line_number, line in enumerate(lines):
+        if email_header and line_number<12 and re.match(r'^\s*Date:',line,re.I):
+            continue
         if line_number in consumed_labels:
             continue
         if browser_print and print_header.fullmatch(line):
@@ -180,6 +183,8 @@ def _date_candidates(text, *, labeled=False):
             full_date_spans.append(m.span())
             yield 1, m.start(), value
     for m in MDY_RE.finditer(text):
+        if any(start < m.end() and m.start() < end for start,end in full_date_spans):
+            continue
         first = text[m.end(1):m.start(2)].strip()
         second = text[m.end(2):m.start(3)].strip().strip("'’").strip()
         if second in {'-', '/', '.'} and first != second:

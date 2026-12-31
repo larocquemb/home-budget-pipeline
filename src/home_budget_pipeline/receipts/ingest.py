@@ -1336,7 +1336,10 @@ def extract_merchant_store(text: str, merchant_hint: Optional[str] = None, *, ob
     corroborated=resolve_header(observations)
     if corroborated:
         return corroborated['merchant']['value'],corroborated['store']['value']
-    merchant = merchant_from_observations(text, observations) or extract_merchant(text)
+    sender=re.search(r'^From:\s*(.+)$',text,re.I|re.M)
+    subject=re.search(r'^Subject:\s*Receipt from\s+(.+?)(?:\s*#[A-Za-z0-9]+)?\s*$',text,re.I|re.M)
+    issuer=sender[1].strip() if sender and subject and _line_key(sender[1])==_line_key(subject[1]) else None
+    merchant = issuer or merchant_from_observations(text, observations) or extract_merchant(text)
     header = [normalize_line(line) for line in text.splitlines()[:20]]
     stores = {}
     for line in header:
@@ -1536,8 +1539,38 @@ def _corroborated_payment_total(text: str) -> Optional[float]:
     return next(iter(tenders)) if len(tenders) == 1 and tenders == purchases else None
 
 
+def receipt_summary_total(text):
+    """Read a headline amount beside a printed receipt code and ISO timestamp.
+
+    Every intervening row must be a code, clock, amount or empty separator.
+    Product descriptions and unrelated header dates cannot supply this total.
+    """
+    code=re.compile(r'#[A-Za-z0-9]{3,}')
+    clock=re.compile(r'\b\d{4}-\d{2}-\d{2}[- T]\d{1,2}:\d{2}(?::\d{2})?\b')
+    rows=text.splitlines();found=set()
+    for index,line in enumerate(rows):
+        if not clock.search(line):continue
+        def allowed(row):
+            value=clock.sub('',row).strip(' |\t')
+            return not value or code.fullmatch(value) or re.fullmatch(r'\$\s*\d+(?:,\d{3})*\.\d{2}',value)
+        left=right=index
+        while left>max(0,index-3) and allowed(rows[left-1]):left-=1
+        while right<min(len(rows)-1,index+3) and allowed(rows[right+1]):right+=1
+        block=rows[left:right+1]
+        if not any(code.fullmatch(r.strip()) for r in block):continue
+        values=[];valid=True
+        for row in block:
+            row=clock.sub('',row).strip(' |\t')
+            if not row or code.fullmatch(row):continue
+            if re.fullmatch(r'\$\s*\d+(?:,\d{3})*\.\d{2}',row):values.append(parse_money(row))
+            else:valid=False
+        if valid and len(set(values))==1:found.update(values)
+    return next(iter(found)) if len(found)==1 else None
+
+
 def extract_totals(text: str, *, infer_tax: bool = True) -> Tuple[Optional[float], Optional[float], Optional[float]]:
     subtotal = tax = total = None
+    headline = False
     taxes = {}
     included_tax = False
     total_candidates: List[Tuple[float, bool, bool]] = []
@@ -1593,11 +1626,14 @@ def extract_totals(text: str, *, infer_tax: bool = True) -> Tuple[Optional[float
                 total = tender
     elif tender_candidates:
         total = tender_candidates[-1][0]
+    else:
+        total = receipt_summary_total(text)
+        headline = total is not None
     components = [value for key, value in taxes.items() if key != 'tax']
     tax = round(sum(components), 2) if components else taxes.get('tax', 0.0 if included_tax else None)
     if subtotal is None and included_tax and total is not None:
         subtotal = round(total - (tax or 0), 2)
-    if infer_tax and subtotal is not None and total is not None and subtotal * total > 0:
+    if infer_tax and not headline and subtotal is not None and total is not None and subtotal * total > 0:
         derived_tax = round(abs(total) - abs(subtotal), 2)
         if 0 <= derived_tax <= max(0.01, abs(subtotal) * 0.30) and tax is None:
             tax = derived_tax if total > 0 else -derived_tax
@@ -1623,11 +1659,15 @@ def extract_tax_components(text: str) -> dict[str, float]:
 def item_metadata_line(line: str) -> bool:
     """Reject contact and unit-price detail even when punctuation resembles money."""
     from .store_contact import PHONE
-    return bool(PHONE.search(line) or re.match(
+    return bool(PHONE.search(line) or re.search(r'\b(?:points?|stamps?)\s+earn(?:ed)?\b',line,re.I)
+        or re.match(r'^\$?\d+[.,]\d{2}\s+[l1I][mn][t1]\b',line,re.I)
+        or re.match(r'^\d+\s*[@ae]\s*[$g]?\s*\d',line,re.I) or re.match(
         r"^[^A-Za-z0-9]*\d+(?:\.\d+)?\s*(?:kg|lb)\s*@", line, re.I))
 
 
 def extract_items(text: str, *, issues: Optional[List[str]] = None) -> List[ScannedItem]:
+    from .quantity_blocks import normalize as normalize_quantities
+    text, _ = normalize_quantities(text)
     issues = issues if issues is not None else []
     items: List[ScannedItem] = []
     adjustment_target = None
@@ -1771,6 +1811,8 @@ def review_reasons_for(receipt: ScannedReceipt) -> List[str]:
                    if decision.get('status') == 'conflict' and name not in {'store_phone','tax_registration_number'})
     if not receipt.merchant:
         reasons.append("missing_merchant")
+    if receipt.tax is None and receipt.subtotal is not None and receipt.total is not None and abs(receipt.total-receipt.subtotal)>.01:
+        reasons.append('missing_tax_breakdown')
     observations = [p for p in (getattr(receipt, 'ocr_run', {}) or {}).get('ocr_passes', [])
                     if p.get('page_number') == 1 and p.get('text')
                     and p.get('status') in (None, 'success')]
@@ -1923,6 +1965,8 @@ def upsert_receipt(conn, receipt: ScannedReceipt, schema: str = "budget") -> int
     from .financial_header import tax_components_for
     components = tax_components_for(receipt)
     gst, pst = receipt.tax or 0, 0
+    if receipt.tax is None and receipt.subtotal is not None and receipt.total is not None and abs(receipt.total-receipt.subtotal)>.01:
+        gst = pst = None
     if components and abs(round(sum(components.values()) - (receipt.tax or 0), 2)) <= .01:
         gst = components.get('gst', 0) + components.get('hst', 0)
         pst = components.get('pst', 0) + components.get('rst', 0)
