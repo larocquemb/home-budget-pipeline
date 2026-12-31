@@ -73,8 +73,8 @@
     {
       "id": 16,
       "type": "stat",
-      "title": "Worker inventory available",
-      "description": "1 = latest Kubernetes inventory succeeded; 0 = failed. No data means the observer or telemetry path is unavailable. Samples older than 45 seconds are hidden.",
+      "title": "Worker count data status",
+      "description": "Fresh means Kubernetes worker readiness was read successfully within 45 seconds. Unavailable means the read failed. No data means the observer or telemetry path has no fresh sample.",
       "gridPos": {
         "x": 18,
         "y": 0,
@@ -89,7 +89,7 @@
         {
           "refId": "A",
           "expr": "max(brownrook_receipt_worker_inventory_available_ratio{environment=\"production\"}) and on () (max(brownrook_receipt_worker_inventory_checked_seconds{environment=\"production\"}) > time() - 45)",
-          "legendFormat": "Inventory",
+          "legendFormat": "Worker count data",
           "instant": true
         }
       ],
@@ -107,7 +107,7 @@
                   "color": "red"
                 },
                 "1": {
-                  "text": "Available",
+                  "text": "Fresh",
                   "color": "green"
                 }
               }
