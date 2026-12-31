@@ -22,4 +22,4 @@ patches:
 
 images:
   - name: ghcr.io/larocquemb/home-budget-pipeline
-    newTag: 61bc87da8f0d5d9859abda3ed67269d959e47302
+    newTag: b94edf3c36872c3e44177859f41e4e0fb81f2085
